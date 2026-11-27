@@ -1,4 +1,5 @@
 import AdSlider from "@/components/AdSlider";
+import AdSlot from "@/components/ads/AdSlot";
 import React from "react";
 import { Link } from "react-router-dom";
 
@@ -79,6 +80,10 @@ export default function Dashboard() {
 
         <AdSlider />
 
+        <div className="mt-3">
+          <AdSlot placement="dashboard_top" />
+        </div>
+
         {/* SERVICES */}
 
         <section className="mt-7">
@@ -150,6 +155,10 @@ export default function Dashboard() {
 
         </section>
 
+        <div className="mt-7">
+          <AdSlot placement="dashboard_middle" />
+        </div>
+
         {/* QUICK ACTIONS */}
 
         <section className="mt-8">
@@ -219,6 +228,10 @@ export default function Dashboard() {
           </div>
 
         </section>
+
+        <div className="mt-7">
+          <AdSlot placement="dashboard_bottom" />
+        </div>
 
         {/* BRAND MESSAGE */}
 

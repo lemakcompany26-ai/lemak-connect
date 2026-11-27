@@ -1,0 +1,64 @@
+{
+  "name": "AdSettings",
+  "type": "object",
+  "properties": {
+    "defaultProviderSlug": {
+      "type": "string",
+      "default": "adsense"
+    },
+    "networksEnabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "Master switch for third-party network tags"
+    },
+    "allowDirectAds": {
+      "type": "boolean",
+      "default": true
+    },
+    "impressionDedupMinutes": {
+      "type": "number",
+      "default": 30
+    },
+    "contactEmail": {
+      "type": "string"
+    },
+    "contactPhone": {
+      "type": "string"
+    },
+    "adsTxtPublisherId": {
+      "type": "string",
+      "description": "AdSense publisher id used to build the ads.txt line"
+    },
+    "rateNote": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 1000
+    }
+  },
+  "required": [],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

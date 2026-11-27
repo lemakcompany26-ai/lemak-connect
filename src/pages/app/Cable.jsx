@@ -9,6 +9,7 @@ import { formatNairaShort } from '@/lib/format';
 import PurchaseFormFooter from '@/components/app/PurchaseFormFooter';
 import PurchaseSuccess from '@/components/app/PurchaseSuccess';
 import TransactionProcessingOverlay, { PROCESSING_DURATION_MS } from '@/components/app/TransactionProcessingOverlay';
+import AdSlot from '@/components/ads/AdSlot';
 
 const CABLE_PROVIDERS = [
   { code: 'dstv', name: 'DStv' },
@@ -108,6 +109,7 @@ export default function Cable() {
   return (
     <div className="max-w-lg space-y-6">
       <TransactionProcessingOverlay visible={processing} />
+      <AdSlot placement="cable_top" />
       <div>
         <h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5"><Tv className="w-6 h-6 text-primary" /> Cable TV</h1>
         <p className="text-sm text-muted-foreground mt-1">DStv, GOtv & Startimes subscriptions — delivered instantly.</p>

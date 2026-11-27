@@ -12,7 +12,8 @@ import {
   ShieldCheck,
   Phone,
   Calculator,
-  BriefcaseBusiness
+  BriefcaseBusiness,
+  Megaphone
 } from 'lucide-react';
 
 import { base44 } from '@/api/base44Client';
@@ -84,6 +85,11 @@ const NAV = [
     to: '/admin/profit-calculator',
     label: 'Profit Calculator',
     icon: Calculator
+  },
+  {
+    to: '/admin/ads',
+    label: 'Advertisement Management',
+    icon: Megaphone
   },
   {
     to: '/admin/settings',

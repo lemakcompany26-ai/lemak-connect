@@ -1,6 +1,6 @@
-
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import AdSlot from "@/components/ads/AdSlot";
 import {
   Menu,
   X,
@@ -495,6 +495,11 @@ export default function Landing() {
           </div>
         </section>
 
+        {/* ADVERTISEMENT */}
+        <section className="max-w-7xl mx-auto px-5 md:px-10 pb-4">
+          <AdSlot placement="landing_banner" theme="dark" />
+        </section>
+
         {/* NETWORK SECTION */}
         <section
           id="networks"
@@ -805,6 +810,7 @@ export default function Landing() {
                 <a href="#services" className="hover:text-purple-400">Our Services</a>
                 <a href="#about" className="hover:text-purple-400">About Us</a>
                 <a href="/login" className="hover:text-purple-400">Login</a>
+                <a href="/advertise" className="hover:text-purple-400">Advertise with us</a>
               </div>
             </div>
 

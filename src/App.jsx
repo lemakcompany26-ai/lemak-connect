@@ -138,6 +138,10 @@ const Analytics = lazy(() =>
   import("@/pages/app/Analytics")
 );
 
+const Advertise = lazy(() =>
+  import("@/pages/Advertise")
+);
+
 const LemakExpertProduct = lazy(() =>
   import("@/pages/app/lemak-expert-product")
 );
@@ -190,6 +194,10 @@ const LemakExpertProductManagement = lazy(() =>
   import("@/pages/admin/LemakExpertProductManagement")
 );
 
+const AdminAds = lazy(() =>
+  import("@/pages/admin/AdminAds")
+);
+
 // --------------------------------------------------
 // Loading fallback
 // --------------------------------------------------
@@ -223,6 +231,7 @@ const PUBLIC_PATHS = [
   "/reset-password",
   "/oauth/consent",
   "/events",
+  "/advertise",
 ];
 
 // --------------------------------------------------
@@ -422,6 +431,11 @@ function AuthenticatedApp() {
         <Route
           path="/events/:eventId"
           element={<EventDetails />}
+        />
+
+        <Route
+          path="/advertise"
+          element={<Advertise />}
         />
 
         {/* ==========================================
@@ -732,6 +746,11 @@ function AuthenticatedApp() {
               element={
                 <LemakExpertProductManagement />
               }
+            />
+
+            <Route
+              path="/admin/ads"
+              element={<AdminAds />}
             />
 
           </Route>

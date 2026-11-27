@@ -1,0 +1,77 @@
+{
+  "name": "AdRevenue",
+  "type": "object",
+  "properties": {
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "direct",
+        "adsense",
+        "monetag",
+        "adsterra"
+      ]
+    },
+    "campaignId": {
+      "type": "string"
+    },
+    "advertiserId": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "number",
+      "default": 0,
+      "description": "Revenue in NGN"
+    },
+    "impressions": {
+      "type": "number",
+      "default": 0
+    },
+    "clicks": {
+      "type": "number",
+      "default": 0
+    },
+    "isVerified": {
+      "type": "boolean",
+      "default": false,
+      "description": "true only for confirmed direct payments or figures taken from a provider report"
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "recordedBy": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "date",
+    "source",
+    "amount"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

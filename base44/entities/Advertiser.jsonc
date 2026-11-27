@@ -1,0 +1,83 @@
+{
+  "name": "Advertiser",
+  "type": "object",
+  "properties": {
+    "businessName": {
+      "type": "string"
+    },
+    "contactName": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "website": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "pending",
+        "blocked"
+      ],
+      "default": "pending"
+    },
+    "userId": {
+      "type": "string",
+      "description": "Base44 user id when the advertiser has an account"
+    },
+    "totalCampaigns": {
+      "type": "number",
+      "default": 0
+    },
+    "totalSpend": {
+      "type": "number",
+      "default": 0
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 1000
+    }
+  },
+  "required": [
+    "businessName",
+    "contactName",
+    "email"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "data.userId": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

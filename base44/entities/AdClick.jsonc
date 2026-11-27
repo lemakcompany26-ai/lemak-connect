@@ -1,0 +1,57 @@
+{
+  "name": "AdClick",
+  "type": "object",
+  "properties": {
+    "placementKey": {
+      "type": "string"
+    },
+    "campaignId": {
+      "type": "string"
+    },
+    "providerSlug": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "direct",
+        "network"
+      ],
+      "default": "direct"
+    },
+    "sessionId": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "required": [
+    "placementKey",
+    "source",
+    "date"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,145 @@
+{
+  "name": "AdCampaign",
+  "type": "object",
+  "properties": {
+    "campaignRef": {
+      "type": "string",
+      "description": "Public reference, format ADC-YYYYMMDD-XXXXXX"
+    },
+    "advertiserId": {
+      "type": "string"
+    },
+    "advertiserName": {
+      "type": "string"
+    },
+    "contactName": {
+      "type": "string"
+    },
+    "contactEmail": {
+      "type": "string"
+    },
+    "contactPhone": {
+      "type": "string"
+    },
+    "headline": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "imageUrl": {
+      "type": "string"
+    },
+    "destinationUrl": {
+      "type": "string"
+    },
+    "placementKey": {
+      "type": "string"
+    },
+    "startDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "endDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "durationDays": {
+      "type": "number"
+    },
+    "price": {
+      "type": "number",
+      "description": "Agreed campaign price in NGN"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "pending_payment",
+        "pending_approval",
+        "active",
+        "paused",
+        "completed",
+        "rejected"
+      ],
+      "default": "draft"
+    },
+    "rejectionReason": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "reviewNotes": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "paidAmount": {
+      "type": "number",
+      "default": 0
+    },
+    "paidAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "paymentReference": {
+      "type": "string"
+    },
+    "approvedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "impressions": {
+      "type": "number",
+      "default": 0
+    },
+    "clicks": {
+      "type": "number",
+      "default": 0
+    },
+    "submittedByUserId": {
+      "type": "string",
+      "description": "Logged-in advertiser who submitted the campaign, when available"
+    }
+  },
+  "required": [
+    "campaignRef",
+    "advertiserName",
+    "headline",
+    "destinationUrl",
+    "placementKey",
+    "status"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "data.submittedByUserId": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

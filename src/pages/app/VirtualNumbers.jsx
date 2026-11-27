@@ -3,6 +3,7 @@ import { Loader2, CheckCircle2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import YellowOtpChat from "@/components/vnum/YellowOtpChat";
 import NumberServiceList from "@/components/vnum/NumberServiceList";
+import AdSlot from "@/components/ads/AdSlot";
 
 const money = (n) =>
   `₦${Number(n || 0).toLocaleString("en-NG", {
@@ -646,6 +647,8 @@ export default function VirtualNumbers() {
           real time.
         </p>
       </div>
+
+      <AdSlot placement="virtual_numbers_top" className="mb-5" />
 
       {/* ERROR */}
       {error && (

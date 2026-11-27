@@ -9,6 +9,7 @@ import { formatNaira, formatNairaShort, NIGERIAN_NETWORKS } from '@/lib/format';
 import PromoCodeInput from '@/components/app/PromoCodeInput';
 import TransactionProcessingOverlay, { PROCESSING_DURATION_MS } from '@/components/app/TransactionProcessingOverlay';
 import TransactionPinInput from '@/components/app/TransactionPinInput';
+import AdSlot from '@/components/ads/AdSlot';
 
 const NETWORK_COLORS = { MTN: 'bg-yellow-400', Airtel: 'bg-red-500', Glo: 'bg-green-600', '9mobile': 'bg-emerald-700' };
 const plansCache = new Map();
@@ -113,6 +114,7 @@ export default function Data() {
   return (
     <div className="max-w-lg space-y-6">
       <TransactionProcessingOverlay visible={processing} />
+      <AdSlot placement="data_top" />
       <div>
         <h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5"><Wifi className="w-6 h-6 text-primary" /> Data Bundles</h1>
         <p className="text-sm text-muted-foreground mt-1">Real network plans, loaded live from our provider.</p>

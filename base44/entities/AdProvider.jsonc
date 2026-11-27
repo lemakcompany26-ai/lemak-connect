@@ -1,0 +1,100 @@
+{
+  "name": "AdProvider",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Display name, e.g. Google AdSense"
+    },
+    "slug": {
+      "type": "string",
+      "enum": [
+        "adsense",
+        "monetag",
+        "adsterra",
+        "direct"
+      ],
+      "description": "Provider identifier. direct = campaigns sold by Lemak Connect"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "network",
+        "direct"
+      ],
+      "default": "network"
+    },
+    "publisherId": {
+      "type": "string",
+      "description": "Network publisher/website id, e.g. ca-pub-XXXXXXXXXXXXXXXX"
+    },
+    "clientId": {
+      "type": "string",
+      "description": "Client id used by the ad script"
+    },
+    "adUnitId": {
+      "type": "string",
+      "description": "Default ad unit / zone id"
+    },
+    "scriptConfig": {
+      "type": "string",
+      "maxLength": 8000,
+      "description": "Provider script or tag markup. Never exposed to visitors unless the provider is active and verified."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "inactive",
+        "pending_approval"
+      ],
+      "default": "inactive"
+    },
+    "websiteVerificationStatus": {
+      "type": "string",
+      "enum": [
+        "not_started",
+        "pending",
+        "verified",
+        "failed"
+      ],
+      "default": "not_started"
+    },
+    "isDefault": {
+      "type": "boolean",
+      "default": false
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 1000
+    }
+  },
+  "required": [
+    "name",
+    "slug",
+    "type",
+    "status"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

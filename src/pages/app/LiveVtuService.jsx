@@ -8,6 +8,7 @@ import { formatNairaShort } from '@/lib/format';
 import PurchaseFormFooter from '@/components/app/PurchaseFormFooter';
 import PurchaseSuccess from '@/components/app/PurchaseSuccess';
 import TransactionProcessingOverlay, { PROCESSING_DURATION_MS } from '@/components/app/TransactionProcessingOverlay';
+import AdSlot from '@/components/ads/AdSlot';
 
 const CONFIG = {
   electricity: { title: 'Electricity', description: 'Validate your meter and pay a live electricity bill through Bigisub.', icon: Lightbulb, recipient: 'Meter number', placeholder: 'Enter your meter number' },
@@ -88,6 +89,7 @@ export default function LiveVtuService({ serviceType }) {
   return (
     <div className="max-w-lg space-y-6 bg-background">
       <TransactionProcessingOverlay visible={processing} />
+      {serviceType === 'electricity' && <AdSlot placement="electricity_top" />}
       <div>
         <h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5"><config.icon className="w-6 h-6 text-primary" /> {config.title}</h1>
         <p className="text-sm text-muted-foreground mt-1">{config.description}</p>

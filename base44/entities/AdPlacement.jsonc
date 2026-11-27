@@ -1,0 +1,95 @@
+{
+  "name": "AdPlacement",
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "Unique placement key used by AdSlot, e.g. dashboard_top"
+    },
+    "name": {
+      "type": "string"
+    },
+    "position": {
+      "type": "string",
+      "enum": [
+        "landing",
+        "dashboard_top",
+        "dashboard_middle",
+        "dashboard_bottom",
+        "airtime",
+        "data",
+        "electricity",
+        "cable",
+        "virtual_numbers",
+        "marketplace_sponsored",
+        "news"
+      ]
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "isEnabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "providerSlug": {
+      "type": "string",
+      "description": "Network serving this placement: adsense, monetag, adsterra or direct"
+    },
+    "fallbackProviderSlug": {
+      "type": "string",
+      "description": "Optional network used when the primary has no advertisement"
+    },
+    "adUnitId": {
+      "type": "string",
+      "description": "Optional ad unit override for this placement"
+    },
+    "frequency": {
+      "type": "number",
+      "default": 100,
+      "description": "Percentage of page views that show an advertisement (0-100)"
+    },
+    "dailyRate": {
+      "type": "number",
+      "default": 0,
+      "description": "Direct advertising rate per day in NGN"
+    },
+    "showHouseFallback": {
+      "type": "boolean",
+      "default": true,
+      "description": "Show a labelled Lemak Connect advertising promo when no paid ad is available"
+    },
+    "displayOrder": {
+      "type": "number",
+      "default": 0
+    }
+  },
+  "required": [
+    "key",
+    "name",
+    "position"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

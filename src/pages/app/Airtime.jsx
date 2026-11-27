@@ -9,6 +9,7 @@ import { formatNaira, formatNairaShort, NIGERIAN_NETWORKS } from '@/lib/format';
 import PromoCodeInput from '@/components/app/PromoCodeInput';
 import TransactionProcessingOverlay, { PROCESSING_DURATION_MS } from '@/components/app/TransactionProcessingOverlay';
 import TransactionPinInput from '@/components/app/TransactionPinInput';
+import AdSlot from '@/components/ads/AdSlot';
 
 const QUICK_AMOUNTS = [100, 200, 500, 1000, 2000, 5000];
 const NETWORK_COLORS = { MTN: 'bg-yellow-400', Airtel: 'bg-red-500', Glo: 'bg-green-600', '9mobile': 'bg-emerald-700' };
@@ -87,6 +88,7 @@ export default function Airtime() {
   return (
     <div className="max-w-lg space-y-6">
       <TransactionProcessingOverlay visible={processing} />
+      <AdSlot placement="airtime_top" />
       <div>
         <h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5"><Smartphone className="w-6 h-6 text-primary" /> Airtime Top-up</h1>
         <p className="text-sm text-muted-foreground mt-1">Instant delivery for MTN, Airtel, Glo & 9mobile.</p>

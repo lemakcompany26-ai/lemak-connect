@@ -19,6 +19,7 @@ import OrderCard from '@/components/marketplace/OrderCard';
 import OrderChatDialog from '@/components/marketplace/OrderChatDialog';
 import { formatNaira } from '@/lib/format';
 import { firePurchaseConversion } from '@/lib/ads';
+import AdSlot from '@/components/ads/AdSlot';
 
 const DEFAULT_SELL_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScImMvathwSUGku7WKY_R4E9eo2Ps9k23Fs8qWpU0GmneNAIQ/viewform?usp=headers';
 const EMPTY_FILTERS = { search: '', platform: '', accountKind: '', monetised: '', minFollowers: '', maxFollowers: '', minPrice: '', maxPrice: '', sort: '' };
@@ -176,6 +177,8 @@ export default function Marketplace() {
           </div>
         )}
       </div>
+
+      <AdSlot placement="marketplace_sponsored" theme="dark" />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="bg-mk-card2 border border-mk-border h-auto flex-wrap">

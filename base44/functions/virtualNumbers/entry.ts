@@ -1,327 +1,685 @@
-import { createClientFromRequest } from "npm:@base44/sdk";
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { secrets } from 'base44:runtime';
+import {
+  getOtpServer,
+  listSmsCountries,
+  listSmsServices,
+  getSmsPrice,
+  buySmsNumber,
+  checkSmsRequest,
+  cancelSmsRequest,
+  otpServerStatus
+} from '../../shared/otp.ts';
+import {
+  creditWallet,
+  debitWallet,
+  generateTransactionId,
+  notifyUser,
+  round2
+} from '../../shared/lemak.ts';
 
-const FB=Deno.env.get("FLEEXA_API_URL")||"https://fleexa.com.ng/developer";
-const FK=Deno.env.get("FLEEXA_API_KEY")||"";
-const SB=Deno.env.get("SMSPOOL_API_URL")||"https://api.smspool.net";
-const SK=Deno.env.get("SMSPOOL_API_KEY")||"";
-const RATE=Number(Deno.env.get("SMSPOOL_USD_NGN_RATE")||1600);
-const MARK=Number(Deno.env.get("VIRTUAL_NUMBER_MARKUP_PERCENT")||30);
+// Live virtual numbers on the app's OTP providers. Prices, purchases and
+// refunds are all authoritative on the server. Numbers, provider order ids
+// and provider names are never exposed to the customer.
+const MARKUP = Number(secrets.get('VIRTUAL_NUMBER_MARKUP_PERCENT')) || 30;
+const WINDOW_MINUTES = 20;
 
-const out=(x,s=200)=>new Response(JSON.stringify(x),{
-  status:s,
-  headers:{
-    "Content-Type":"application/json",
-    "Access-Control-Allow-Origin":"*",
-    "Access-Control-Allow-Headers":"authorization,content-type",
-    "Access-Control-Allow-Methods":"POST,OPTIONS"
+const customerPrice = (providerNgn) =>
+  Math.ceil(Number(providerNgn || 0) * (1 + MARKUP / 100));
+
+const str = (value, max = 300) => String(value ?? '').trim().slice(0, max);
+
+const humanize = (value) =>
+  String(value || '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+    .trim();
+
+function badRequest(message, status = 400) {
+  const error = new Error(message);
+  error.statusCode = status;
+  return error;
+}
+
+function rentalRef() {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+  return `VN-${y}${m}${d}-${rand}`;
+}
+
+function serializeRental(rental) {
+  if (!rental) return null;
+  return {
+    id: rental.id,
+    rentalRef: rental.rentalRef,
+    transactionId: rental.transactionId,
+    service: rental.service,
+    country: rental.country,
+    handle: rental.deliveredHandle,
+    amount: rental.amount,
+    status: rental.status,
+    product: rental.product,
+    duration: rental.duration || null,
+    otpReceived: Boolean(rental.otpReceived),
+    expiresAt: rental.expiresAt,
+    refundStatus: rental.refundStatus || null,
+    refundAmount: Number(rental.refundAmount) || 0,
+    createdAt: rental.created_date
+  };
+}
+
+function serializeMessage(message) {
+  return {
+    id: message.id,
+    senderRole: message.senderRole,
+    senderName: message.senderName,
+    content: message.content,
+    isOtp: Boolean(message.isOtp),
+    created_date: message.created_date
+  };
+}
+
+async function messagesFor(service, rentalId) {
+  const rows = await service.entities.RentalMessage.filter(
+    { rentalId },
+    'created_date',
+    200
+  );
+  return (rows || []).map(serializeMessage);
+}
+
+async function markTransaction(service, rental, status) {
+  if (!rental?.transactionId) return;
+  try {
+    const rows = await service.entities.Transaction.filter(
+      { transactionId: rental.transactionId },
+      '-created_date',
+      1
+    );
+    if (rows && rows[0]) {
+      await service.entities.Transaction.update(rows[0].id, {
+        status,
+        ...(status === 'successful'
+          ? { completedAt: new Date().toISOString() }
+          : {})
+      });
+    }
+  } catch (error) {
+    // The rental record remains authoritative.
   }
-});
-
-const c=x=>x==null?"":String(x).trim();
-const n=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
-const sell=x=>Math.ceil(n(x)*(1+MARK/100));
-
-async function rd(r){
-  const t=await r.text();
-  try{return t?JSON.parse(t):{}}
-  catch{return {providerText:t}}
 }
 
-const err=(x,f)=>typeof x==="string"&&x.trim()?x.trim():
-  c(x?.error)||c(x?.message)||c(x?.msg)||c(x?.detail)||c(x?.providerText)||f;
+// Cancel the provider request and refund the customer exactly once.
+async function endRental(service, rental, status) {
+  if (!rental) return null;
+  if (rental.otpReceived || rental.refundStatus === 'REFUNDED') return rental;
 
-async function wallet(b,e){
-  const a=await b.entities.Wallet.filter({userEmail:e});
-  if(!a?.[0])throw Error("Wallet not found.");
-  return {w:a[0],bal:n(a[0].balance)};
-}
+  const server = getOtpServer(rental.serverId);
+  if (server && rental.providerOrderId) {
+    try {
+      await cancelSmsRequest(server, rental.providerOrderId);
+    } catch (error) {
+      // Provider-side cancellation is best effort.
+    }
+  }
 
-async function balance(b,w,x){
-  await b.entities.Wallet.update(w.id,{balance:n(x)});
-}
-
-function fh(json=false){
-  const h={Accept:"application/json"};
-  if(FK){h.Authorization=`Bearer ${FK}`;h["X-API-Key"]=FK}
-  if(json)h["Content-Type"]="application/json";
-  return h;
-}
-
-async function fp(path,opt={}){
-  const r=await fetch(FB+path,{...opt,headers:{...fh(!!opt.body),...(opt.headers||{})}});
-  const d=await rd(r);
-  if(!r.ok)throw Error(err(d,`Fleexa error ${r.status}`));
-  return d;
-}
-
-async function sp(path,p={}){
-  if(!SK)throw Error("SMSPool API key is not configured.");
-  const q=new URLSearchParams({key:SK});
-  Object.entries(p).forEach(([k,v])=>{
-    if(v!==undefined&&v!==null&&c(v)!=="")q.set(k,String(v))
-  });
-  const r=await fetch(SB+path,{
-    method:"POST",
-    headers:{
-      "Content-Type":"application/x-www-form-urlencoded",
-      Accept:"application/json"
-    },
-    body:q.toString()
-  });
-  const d=await rd(r);
-  if(!r.ok)throw Error(err(d,`SMSPool error ${r.status}`));
-  if(d?.success===false||d?.status==="error")
-    throw Error(err(d,"SMSPool request failed."));
-  return d;
-}
-
-function list(d,key){
-  if(Array.isArray(d))return d;
-  if(Array.isArray(d?.data))return d.data;
-  if(Array.isArray(d?.[key]))return d[key];
-  if(d&&typeof d==="object")
-    return Object.entries(d).map(([id,v])=>({id,...(typeof v==="object"?v:{name:v})}));
-  return [];
-}
-
-async function servicesA(){
-  const d=await fp("/sms4/apps");
-  return list(d).map(x=>{
-    const id=c(x.id||x.service_id||x.serviceName||x.name);
-    return id?{id,realId:id,name:c(x.name||x.serviceName||x.title||id),
-      provider:"fleexa",serverId:"a",country:"US",countryProviderId:"US",
-      countryName:"United States"}:null
-  }).filter(Boolean).sort((a,b)=>
-    (/whatsapp/i.test(a.name)?0:1)-(/whatsapp/i.test(b.name)?0:1)||
-    a.name.localeCompare(b.name));
-}
-
-async function servicesB(){
-  const d=await sp("/stubs/handler_api",{
-    action:"getServicesList",setting:"smspool"
-  });
-  return list(d,"services").map(x=>{
-    const id=c(x.id||x.service||x.service_id||x.code);
-    return id?{id:"smspool_"+id,realId:id,
-      name:c(x.name||x.service_name||x.title||id),
-      provider:"smspool",serverId:"b"}:null
-  }).filter(Boolean);
-}
-
-async function countriesB(){
-  const d=await sp("/stubs/handler_api",{
-    action:"getCountriesList",setting:"smspool"
-  });
-  return list(d,"countries").map(x=>{
-    const id=c(x.id||x.country||x.country_id||x.code);
-    return id?{id:"smspool_"+id,providerId:id,
-      name:c(x.name||x.country_name||x.title||id),
-      code:c(x.code||x.iso||x.iso2||id)}:null
-  }).filter(Boolean);
-}
-
-async function priceA(service){
-  const d=await fp(`/sms4/prices?serviceName=${encodeURIComponent(c(service))}`);
-  const x=d?.data||d;
-  const v=n(x.price_ngn??x.rate??x.price??x.cost??x.amount,NaN);
-  if(!Number.isFinite(v)||v<=0)throw Error(err(d,"Fleexa price unavailable."));
-  return {success:true,serverId:"a",provider:"fleexa",service:c(service),
-    providerPrice:v,customerPrice:sell(v),currency:"NGN"};
-}
-
-async function priceB(service,country){
-  service=c(service).replace(/^smspool_/,"");
-  country=c(country).replace(/^smspool_/,"");
-  const d=await sp("/request/price",{service,country});
-  const usd=n(d?.price??d?.cost??d?.amount??d?.data?.price,NaN);
-  if(!Number.isFinite(usd)||usd<=0)throw Error(err(d,"SMSPool price unavailable."));
-  const ngn=usd*RATE;
-  return {success:true,serverId:"b",provider:"smspool",service,country,
-    providerPriceUsd:usd,providerPrice:ngn,customerPrice:sell(ngn),
-    currency:"NGN",providerCurrency:"USD"};
-}
-
-async function buyA(b,e,p){
-  const q=await priceA(p.service),w=await wallet(b,e),charge=q.customerPrice;
-  if(w.bal<charge)throw Error(`Insufficient balance. Required ₦${charge}.`);
-  await balance(b,w.w,w.bal-charge);
-  try{
-    const d=await fp("/sms4/buy",{
-      method:"POST",
-      body:JSON.stringify({
-        serviceName:c(p.service),maxPrice:String(q.providerPrice)
-      })
+  const refundAmount = round2(Number(rental.amount) || 0);
+  if (refundAmount > 0) {
+    await creditWallet(service, {
+      userId: rental.buyerUserId,
+      transactionId: rental.transactionId,
+      type: 'refund',
+      amount: refundAmount,
+      reference: rental.rentalRef,
+      description:
+        status === 'cancelled'
+          ? `Refund — cancelled virtual number ${rental.rentalRef}`
+          : `Refund — no verification code received (${rental.rentalRef})`,
+      idempotencyKey: `vn-refund-${rental.id}`
     });
-    const x=d?.data||d;
-    const phone=c(x.phone||x.number||x.phoneNumber);
-    const id=c(x.activation_id||x.requestId||x.request_id||x.id);
-    if(!phone||!id)throw Error("Fleexa did not return a valid number.");
-    const orderId="fleexa_"+id;
-    const r=await b.entities.Rental.create({
-      userEmail:e,phoneNumber:phone,orderId,providerOrderId:id,
-      provider:"fleexa",serverId:"a",country:"US",
-      countryName:"United States",service:c(p.service),
-      status:"waiting_sms",charged:charge,customerPrice:charge,
-      providerPrice:q.providerPrice,refunded:false
-    });
-    return {success:true,provider:"fleexa",serverId:"a",orderId,
-      requestId:id,rentalId:r?.id||null,phone,charged:charge,
-      providerPrice:q.providerPrice,customerPrice:charge,currency:"NGN",
-      country:"US",countryName:"United States",status:"waiting_sms",
-      balance:w.bal-charge};
-  }catch(e){await balance(b,w.w,w.bal);throw e}
-}
+  }
 
-async function buyB(b,e,p){
-  const q=await priceB(p.service,p.country),w=await wallet(b,e),charge=q.customerPrice;
-  if(w.bal<charge)throw Error(`Insufficient balance. Required ₦${charge}.`);
-  await balance(b,w.w,w.bal-charge);
-  try{
-    const d=await sp("/purchase/sms",{
-      country:q.country,service:q.service,
-      max_price:q.providerPriceUsd,quantity:1,activation_type:"SMS"
-    });
-    const x=d?.data||d;
-    const phone=c(x.phone||x.number||x.phone_number||x.phoneNumber);
-    const id=c(x.orderid||x.order_id||x.orderId||x.id||x.activation_id);
-    if(!phone||!id)throw Error("SMSPool did not return a valid number.");
-    const orderId="smspool_"+id;
-    const r=await b.entities.Rental.create({
-      userEmail:e,phoneNumber:phone,orderId,providerOrderId:id,
-      provider:"smspool",serverId:"b",country:q.country,
-      countryName:c(p.countryName),service:q.service,status:"waiting_sms",
-      charged:charge,customerPrice:charge,providerPrice:q.providerPrice,
-      providerPriceUsd:q.providerPriceUsd,refunded:false
-    });
-    return {success:true,provider:"smspool",serverId:"b",orderId,
-      requestId:id,rentalId:r?.id||null,phone,charged:charge,
-      providerPrice:q.providerPrice,providerPriceUsd:q.providerPriceUsd,
-      customerPrice:charge,currency:"NGN",providerCurrency:"USD",
-      country:q.country,countryName:c(p.countryName),
-      status:"waiting_sms",balance:w.bal-charge};
-  }catch(e){await balance(b,w.w,w.bal);throw e}
-}
-
-async function checkA(id){
-  id=c(id).replace(/^fleexa_/,"");
-  const d=await fp(`/sms4/check/${encodeURIComponent(id)}`);
-  const x=d?.data||d;
-  const code=c(x.code||x.otp),sms=c(x.sms||x.smsText||x.message||x.text);
-  const phone=c(x.phone||x.number);
-  const s=c(x.status||x.state).toLowerCase();
-  return {success:true,provider:"fleexa",serverId:"a",orderId:"fleexa_"+id,
-    requestId:id,status:code||sms?"received":
-    ["cancelled","canceled"].includes(s)?"cancelled":
-    s==="expired"?"expired":"waiting_sms",
-    code:code||null,smsText:sms||null,phone:phone||null};
-}
-
-async function checkB(id){
-  id=c(id).replace(/^smspool_/,"");
-  const d=await sp("/sms/check",{orderid:id}),x=d?.data||d;
-  const code=c(x.code||x.otp||x.sms_code),sms=c(x.sms||x.smsText||x.message||x.text);
-  const phone=c(x.phone||x.number),s=c(x.status||x.state).toLowerCase();
-  return {success:true,provider:"smspool",serverId:"b",orderId:"smspool_"+id,
-    requestId:id,status:code||sms?"received":
-    ["cancelled","canceled"].includes(s)?"cancelled":
-    s==="expired"?"expired":"waiting_sms",
-    code:code||null,smsText:sms||null,phone:phone||null};
-}
-
-async function cancelA(id){
-  id=c(id).replace(/^fleexa_/,"");
-  await fp("/sms4/cancel",{
-    method:"POST",body:JSON.stringify({requestId:id})
+  const updated = await service.entities.NumberRental.update(rental.id, {
+    status,
+    refundStatus: 'REFUNDED',
+    refundAmount,
+    cancelledAt: new Date().toISOString()
   });
-  return {provider:"fleexa"};
+
+  await markTransaction(service, rental, 'refunded');
+
+  await notifyUser(service, {
+    userId: rental.buyerUserId,
+    type: 'transaction',
+    title: 'Virtual number refunded',
+    message: `₦${refundAmount.toLocaleString()} has been refunded to your wallet (${rental.rentalRef}).`,
+    actionUrl: '/app/wallet'
+  });
+
+  return updated;
 }
 
-async function cancelB(id){
-  id=c(id).replace(/^smspool_/,"");
-  await sp("/sms/cancel",{orderid:id});
-  return {provider:"smspool"};
+async function requireUser(base44) {
+  const user = await base44.auth
+    .me()
+    .catch((error) => (error.status === 401 ? null : Promise.reject(error)));
+  if (!user) throw badRequest('Please log in to continue.', 401);
+  return user;
 }
 
-Deno.serve(async req=>{
-  if(req.method==="OPTIONS")return out({success:true});
-  if(req.method!=="POST")return out({success:false,error:"POST only"},405);
-
-  try{
-    const b=createClientFromRequest(req);
-    const p=await req.json().catch(()=>({}));
-    const a=c(p.action),s=c(p.serverId).toLowerCase();
-
-    if(a==="catalog")
-      return out({success:true,servers:[
-        {id:"a",name:"Server 1",available:!!FK},
-        {id:"b",name:"Server 2",available:!!SK}
-      ]});
-
-    if(a==="services")
-      return out({success:true,serverId:s,
-        services:s==="a"?await servicesA():s==="b"?await servicesB():
-        (()=>{throw Error("Invalid server.")})()});
-
-    if(a==="countries")
-      return out({success:true,serverId:s,countries:
-        s==="a"?[{id:"US",providerId:"US",name:"United States",code:"US"}]:
-        s==="b"?await countriesB():[]});
-
-    if(a==="price")
-      return out(s==="a"?await priceA(p.service):await priceB(p.service,p.country));
-
-    if(a==="order"){
-      const u=await b.auth.me(),e=c(u?.email||p.userEmail);
-      if(!e)throw Error("Please log in first.");
-      return out(s==="a"?await buyA(b,e,p):s==="b"?await buyB(b,e,p):
-        (()=>{throw Error("Invalid server.")})());
+export default async function (req: Request): Promise<Response> {
+  try {
+    if (req.method !== 'POST') {
+      return Response.json({ success: false, error: 'POST only' }, { status: 405 });
     }
 
-    if(a==="checkOtp")
-      return out(s==="a"?await checkA(p.orderId||p.requestId):
-        s==="b"?await checkB(p.orderId||p.requestId):
-        (()=>{throw Error("Invalid server.")})());
+    const base44 = createClientFromRequest(req);
+    const service = base44.asServiceRole;
+    const body = await req.json().catch(() => ({}));
+    const action = str(body.action, 40);
+    const server = getOtpServer(body.serverId);
 
-    if(a==="cancel"){
-      const u=await b.auth.me(),e=c(u?.email);
-      const id=c(p.orderId||p.requestId);
-      if(!e||!id)throw Error("Order information is required.");
+    if (action === 'catalog') {
+      const entries = [
+        { id: 'a', name: 'Server 1' },
+        { id: 'b', name: 'Server 2' }
+      ];
+      const servers = [];
 
-      const rental=(await b.entities.Rental.filter({
-        userEmail:e,orderId:id
-      }))?.[0];
+      for (const entry of entries) {
+        const candidate = getOtpServer(entry.id);
+        const configured = Boolean(candidate?.url && candidate?.key);
+        let available = false;
 
-      if(rental?.refunded)
-        return out({success:true,status:"cancelled",refunded:true,
-          refundAmount:n(rental.refundAmount),orderId:id});
-
-      const result=s==="a"?await cancelA(id):s==="b"?await cancelB(id):
-        (()=>{throw Error("Invalid server.")})();
-
-      let refund=0,newBal=null;
-
-      if(rental){
-        refund=n(rental.customerPrice||rental.charged);
-        if(refund>0){
-          const w=await wallet(b,e);
-          newBal=w.bal+refund;
-          await balance(b,w.w,newBal);
+        if (configured) {
+          try {
+            await otpServerStatus(candidate);
+            available = true;
+          } catch (error) {
+            available = false;
+          }
         }
-        await b.entities.Rental.update(rental.id,{
-          status:"cancelled",refunded:refund>0,refundAmount:refund
+
+        servers.push({ ...entry, available, configured });
+      }
+
+      return Response.json({ success: true, servers });
+    }
+
+    const serverFreeActions = [
+      'checkOtp',
+      'provider_check',
+      'vn_order',
+      'history',
+      'cancel',
+      'provider_cancel'
+    ];
+
+    if (!server && !serverFreeActions.includes(action)) {
+      throw badRequest('Choose a valid server.');
+    }
+
+    if (action === 'services') {
+      if (!server.url || !server.key) {
+        throw badRequest('This server is not configured yet.');
+      }
+      const rows = await listSmsServices(server);
+      const services = (rows || [])
+        .filter(
+          (item) =>
+            item.quantity === null ||
+            item.quantity === undefined ||
+            Number(item.quantity) > 0
+        )
+        .map((item) => ({
+          id: item.id,
+          realId: item.id,
+          name: humanize(item.id),
+          quantity: item.quantity ?? null
+        }))
+        .sort((a, b) => {
+          const whatsapp =
+            (/whatsapp/i.test(a.name) ? 0 : 1) - (/whatsapp/i.test(b.name) ? 0 : 1);
+          return whatsapp || a.name.localeCompare(b.name);
+        })
+        .slice(0, 100);
+
+      return Response.json({ success: true, serverId: server.id, services });
+    }
+
+    if (action === 'countries') {
+      try {
+        const rows = await listSmsCountries(server);
+        const countries = (rows || [])
+          .map((item) => ({
+            id: item.code,
+            providerId: item.code,
+            name: item.name || item.code,
+            code: item.code
+          }))
+          .filter((item) => item.id);
+        return Response.json({
+          success: true,
+          serverId: server.id,
+          countries: countries.length
+            ? countries
+            : [{ id: 'US', providerId: 'US', name: 'United States', code: 'US' }]
+        });
+      } catch (error) {
+        if (server.id === 'a') {
+          return Response.json({
+            success: true,
+            serverId: 'a',
+            countries: [{ id: 'US', providerId: 'US', name: 'United States', code: 'US' }]
+          });
+        }
+        throw error;
+      }
+    }
+
+    if (action === 'price') {
+      const result = await getSmsPrice(
+        server,
+        str(body.service, 80),
+        str(body.country, 10)
+      );
+      const providerPrice = round2(Number(result?.price_ngn) || 0);
+      if (!providerPrice) throw badRequest('No live price is available for this service.');
+      return Response.json({
+        success: true,
+        serverId: server.id,
+        providerPrice,
+        customerPrice: customerPrice(providerPrice),
+        currency: 'NGN'
+      });
+    }
+
+    // Bulk prices so the catalog loads in one request instead of one per row.
+    if (action === 'prices') {
+      const requested = Array.isArray(body.services)
+        ? body.services.map((item) => str(item, 80)).filter(Boolean).slice(0, 100)
+        : [];
+      const country = str(body.country, 10);
+      const prices = {};
+
+      for (let index = 0; index < requested.length; index += 8) {
+        const chunk = requested.slice(index, index + 8);
+        const results = await Promise.allSettled(
+          chunk.map(async (id) => {
+            const result = await getSmsPrice(server, id, country);
+            return { id, price: Number(result?.price_ngn) || 0 };
+          })
+        );
+        results.forEach((result) => {
+          if (result.status === 'fulfilled' && result.value.price > 0) {
+            prices[result.value.id] = {
+              providerPrice: round2(result.value.price),
+              customerPrice: customerPrice(result.value.price)
+            };
+          }
         });
       }
 
-      return out({success:true,provider:result.provider,serverId:s,
-        orderId:id,status:"cancelled",refunded:refund>0,
-        refundAmount:refund,balance:newBal,
-        message:refund>0?`₦${refund.toFixed(2)} refunded to your wallet.`:
-        "Virtual-number order cancelled."});
+      return Response.json({ success: true, serverId: server.id, prices });
     }
 
-    throw Error("Unknown action.");
-  }catch(e){
-    console.error(e);
-    return out({success:false,error:String(e?.message||e)},400);
+    if (action === 'order') {
+      const user = await requireUser(base44);
+      if (!server.url || !server.key) {
+        throw badRequest('This server is not configured yet.');
+      }
+
+      const serviceId = str(body.service, 80);
+      if (!serviceId) throw badRequest('Choose a service.');
+      const country = str(body.country, 10);
+      if (server.id === 'b' && !country) throw badRequest('Choose a country.');
+
+      const price = await getSmsPrice(server, serviceId, country);
+      const providerPrice = round2(Number(price?.price_ngn) || 0);
+      if (!providerPrice) throw badRequest('The provider did not return a live price.');
+
+      const amount = customerPrice(providerPrice);
+      const transactionId = generateTransactionId();
+      const displayName = humanize(serviceId);
+
+      await debitWallet(service, {
+        userId: user.id,
+        transactionId,
+        type: 'purchase',
+        amount,
+        reference: transactionId,
+        description: `Virtual number — ${displayName}`,
+        idempotencyKey: `vn-charge-${transactionId}`
+      });
+
+      let providerOrder = null;
+
+      try {
+        providerOrder = await buySmsNumber(server, serviceId, country, providerPrice);
+      } catch (error) {
+        await creditWallet(service, {
+          userId: user.id,
+          transactionId,
+          type: 'refund',
+          amount,
+          reference: transactionId,
+          description: 'Refund — virtual number could not be issued',
+          idempotencyKey: `vn-refund-${transactionId}`
+        }).catch(() => null);
+        throw error;
+      }
+
+      const handle = str(
+        providerOrder?.number || providerOrder?.phone,
+        40
+      );
+      const providerOrderId = str(
+        providerOrder?.id || providerOrder?.requestId,
+        120
+      );
+
+      if (!handle || !providerOrderId) {
+        await creditWallet(service, {
+          userId: user.id,
+          transactionId,
+          type: 'refund',
+          amount,
+          reference: transactionId,
+          description: 'Refund — provider did not return a number',
+          idempotencyKey: `vn-refund-${transactionId}`
+        }).catch(() => null);
+        throw badRequest('The provider did not return a valid number. You were not charged.');
+      }
+
+      const minutes = Number(providerOrder?.expires_in) > 0
+        ? Math.min(60, Math.max(5, Math.ceil(Number(providerOrder.expires_in) / 60)))
+        : WINDOW_MINUTES;
+
+      const expiresAt = new Date(Date.now() + minutes * 60000).toISOString();
+      const countryName = str(body.countryName, 80) || country || 'United States';
+
+      let rental = null;
+
+      try {
+        rental = await service.entities.NumberRental.create({
+          rentalRef: rentalRef(),
+          transactionId,
+          listingId: `provider_${server.id}`,
+          buyerUserId: user.id,
+          sellerUserId: 'system',
+          service: displayName,
+          country: countryName,
+          amount,
+          sellerPayout: 0,
+          commission: round2(amount - providerPrice),
+          product: 'sms',
+          provider: server.provider,
+          serverId: server.id,
+          providerOrderId,
+          deliveredHandle: handle,
+          status: 'active',
+          otpReceived: false,
+          expiresAt
+        });
+      } catch (error) {
+        try {
+          await cancelSmsRequest(server, providerOrderId);
+        } catch (cancelError) {
+          // Provider cancellation is best effort.
+        }
+        await creditWallet(service, {
+          userId: user.id,
+          transactionId,
+          type: 'refund',
+          amount,
+          reference: transactionId,
+          description: 'Refund — virtual number record could not be created',
+          idempotencyKey: `vn-refund-${transactionId}`
+        }).catch(() => null);
+        throw error;
+      }
+
+      try {
+        await service.entities.Transaction.create({
+          transactionId,
+          userId: user.id,
+          type: 'virtual_number',
+          service: `Virtual number — ${displayName}`,
+          provider: server.provider,
+          amount,
+          fee: round2(amount - providerPrice),
+          providerCost: providerPrice,
+          customerPrice: amount,
+          status: 'successful',
+          recipient: handle,
+          metadata: { rentalId: rental.id, serverId: server.id },
+          completedAt: new Date().toISOString(),
+          idempotencyKey: `vn-order-${rental.id}`
+        });
+      } catch (error) {
+        // The rental record is authoritative; a missing receipt must not
+        // cancel a number the customer has already paid for.
+      }
+
+      try {
+        await service.entities.RentalMessage.create({
+          rentalId: rental.id,
+          buyerUserId: user.id,
+          sellerUserId: 'system',
+          senderRole: 'system',
+          senderName: 'Lemak Connect',
+          content: `Your number is ready: ${handle}\n\nUse it for ${displayName}. Your verification code will appear here the moment the provider delivers it.`,
+          isOtp: false
+        });
+      } catch (error) {
+        // The chat still opens and the OTP message is created on arrival.
+      }
+
+      await notifyUser(service, {
+        userId: user.id,
+        type: 'virtual_number',
+        title: 'Virtual number ready',
+        message: `${handle} is ready for ${displayName}. Open the chat to watch for your code.`,
+        actionUrl: `/app/virtual-numbers/order/${rental.id}`
+      });
+
+      return Response.json({
+        success: true,
+        rentalId: rental.id,
+        orderId: rental.id,
+        rentalRef: rental.rentalRef,
+        handle,
+        service: displayName,
+        country: countryName,
+        amount,
+        expiresAt,
+        status: 'active'
+      });
+    }
+
+    if (action === 'checkOtp' || action === 'provider_check') {
+      const user = await requireUser(base44);
+      const rentalId = str(body.rentalId || body.orderId, 80);
+      if (!rentalId) throw badRequest('Order information is required.');
+
+      const rows = await service.entities.NumberRental.filter(
+        { id: rentalId },
+        '-created_date',
+        1
+      );
+      let rental = rows && rows[0] ? rows[0] : null;
+      if (!rental || rental.buyerUserId !== user.id) {
+        throw badRequest('We could not find this order.', 404);
+      }
+
+      if (
+        rental.status === 'active' &&
+        !rental.otpReceived &&
+        rental.expiresAt &&
+        new Date(rental.expiresAt).getTime() <= Date.now()
+      ) {
+        rental = await endRental(service, rental, 'expired');
+      }
+
+      let justReceived = false;
+
+      if (rental.status === 'active' && !rental.otpReceived) {
+        const rentalServer = getOtpServer(rental.serverId);
+        if (rentalServer) {
+          try {
+            const result = await checkSmsRequest(
+              rentalServer,
+              rental.providerOrderId
+            );
+            const status = String(result?.status || '').toLowerCase();
+            const code = str(result?.sms_code || result?.code || result?.otp, 40);
+            const smsText = str(
+              result?.full_sms || result?.sms || result?.message || result?.text,
+              1000
+            );
+            const received = Boolean(code) || status === 'received' || (smsText && smsText !== '0');
+
+            if (received) {
+              const content = smsText || code;
+              await service.entities.RentalMessage.create({
+                rentalId: rental.id,
+                buyerUserId: rental.buyerUserId,
+                sellerUserId: 'system',
+                senderRole: 'system',
+                senderName: 'Verification',
+                content,
+                isOtp: true
+              });
+
+              const now = new Date().toISOString();
+              rental = await service.entities.NumberRental.update(rental.id, {
+                status: 'completed',
+                otpReceived: true,
+                otpReceivedAt: now,
+                completedAt: now
+              });
+
+              await markTransaction(service, rental, 'successful');
+              await notifyUser(service, {
+                userId: rental.buyerUserId,
+                type: 'virtual_number',
+                title: 'Verification code received',
+                message: `Your code for ${rental.service} has arrived (${rental.rentalRef}).`,
+                actionUrl: `/app/virtual-numbers/order/${rental.id}`
+              });
+
+              justReceived = true;
+            } else if (['cancelled', 'canceled', 'expired'].includes(status)) {
+              rental = await endRental(service, rental, 'expired');
+            }
+          } catch (error) {
+            // A provider hiccup must never close the chat — return the last state.
+          }
+        }
+      }
+
+      const messages = await messagesFor(service, rental.id);
+
+      return Response.json({
+        success: true,
+        justReceived,
+        status: rental.status,
+        order: serializeRental(rental),
+        rental: serializeRental(rental),
+        messages
+      });
+    }
+
+    if (action === 'vn_order') {
+      const user = await requireUser(base44);
+      const rentalId = str(body.rentalId || body.orderId, 80);
+      if (!rentalId) throw badRequest('Order information is required.');
+
+      const rows = await service.entities.NumberRental.filter(
+        { id: rentalId },
+        '-created_date',
+        1
+      );
+      const rental = rows && rows[0] ? rows[0] : null;
+      if (!rental || rental.buyerUserId !== user.id) {
+        throw badRequest('We could not find this order.', 404);
+      }
+
+      return Response.json({
+        success: true,
+        order: serializeRental(rental),
+        messages: await messagesFor(service, rental.id)
+      });
+    }
+
+    if (action === 'history') {
+      const user = await requireUser(base44);
+      const rows = await service.entities.NumberRental.filter(
+        { buyerUserId: user.id },
+        '-created_date',
+        100
+      );
+      const rentals = (rows || []).map(serializeRental);
+
+      return Response.json({
+        success: true,
+        ongoing: rentals.filter((item) => item.status === 'active'),
+        history: rentals.filter((item) => item.status !== 'active')
+      });
+    }
+
+    if (action === 'cancel' || action === 'provider_cancel') {
+      const user = await requireUser(base44);
+      const rentalId = str(body.rentalId || body.orderId, 80);
+      if (!rentalId) throw badRequest('Order information is required.');
+
+      const rows = await service.entities.NumberRental.filter(
+        { id: rentalId },
+        '-created_date',
+        1
+      );
+      const rental = rows && rows[0] ? rows[0] : null;
+      if (!rental || rental.buyerUserId !== user.id) {
+        throw badRequest('We could not find this order.', 404);
+      }
+
+      if (rental.refundStatus === 'REFUNDED') {
+        return Response.json({
+          success: true,
+          alreadyRefunded: true,
+          order: serializeRental(rental),
+          message: 'This order has already been refunded.'
+        });
+      }
+
+      if (rental.otpReceived || rental.status === 'completed') {
+        throw badRequest(
+          'A verification code was already received, so this number can no longer be cancelled.'
+        );
+      }
+
+      if (rental.product === 'rent') {
+        throw badRequest('Long-term rentals cannot be cancelled.');
+      }
+
+      const updated = await endRental(service, rental, 'cancelled');
+
+      return Response.json({
+        success: true,
+        order: serializeRental(updated),
+        messages: await messagesFor(service, updated.id),
+        message: `₦${(Number(updated.refundAmount) || 0).toLocaleString()} refunded to your wallet.`
+      });
+    }
+
+    throw badRequest('Unknown action.');
+  } catch (error) {
+    return Response.json(
+      { success: false, error: String(error?.message || error) },
+      { status: Number(error?.statusCode) || 400 }
+    );
   }
-});
+}

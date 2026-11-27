@@ -1,36 +1,32 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Ban, CalendarClock, Check, Copy, Loader2, ShieldCheck, Timer } from 'lucide-react';
+import {
+  ArrowLeft,
+  Ban,
+  CalendarClock,
+  Check,
+  Copy,
+  Loader2,
+  ShieldCheck,
+  Timer
+} from 'lucide-react';
+
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { useApp } from '@/lib/AppContext';
 import { formatNaira } from '@/lib/format';
-
-import TypingIndicator from '@/components/chat/TypingIndicator';
 import OtpChatFeed from '@/components/vnum/OtpChatFeed';
 import AdminChatSheet from '@/components/chat/AdminChatSheet';
 
 const STATUS_LABELS = {
-  active: 'Waiting for verification code...',
-  completed: 'Message received',
-  cancelled: 'Cancelled',
-  expired: 'Expired',
-  refunded: 'Refunded',
+  active: 'Waiting for verification code…',
+  completed: 'Verification code received',
+  cancelled: 'Cancelled — refunded',
+  expired: 'Expired — refunded'
 };
 
-const COUNTRY_FLAGS = {
-  'United States': '🇺🇸',
-  Nigeria: '🇳🇬',
-  'United Kingdom': '🇬🇧',
-  Canada: '🇨🇦',
-  Germany: '🇩🇪',
-  France: '🇫🇷',
-  India: '🇮🇳',
-  'South Africa': '🇿🇦',
-  Ghana: '🇬🇭',
-  Kenya: '🇰🇪',
-};
+const POLL_MS = 4000;
 
 export default function VirtualNumberOrder() {
   const { orderId } = useParams();
@@ -46,10 +42,6 @@ export default function VirtualNumberOrder() {
   const [copied, setCopied] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
 
-  // -------------------------------------------------------
-  // LOAD ORDER
-  // -------------------------------------------------------
-
   const load = useCallback(async () => {
     if (!orderId) {
       setOrder(false);
@@ -59,10 +51,14 @@ export default function VirtualNumberOrder() {
     try {
       const res = await base44.functions.invoke('virtualNumbers', {
         action: 'vn_order',
-        orderId,
+        rentalId: orderId
       });
+      const data = res?.data || res;
 
-      const data = res?.data || res || {};
+      if (!data?.success) {
+        setOrder(false);
+        return;
+      }
 
       setOrder(data.order || false);
       setMessages(Array.isArray(data.messages) ? data.messages : []);
@@ -76,190 +72,125 @@ export default function VirtualNumberOrder() {
     load();
   }, [load]);
 
-  // -------------------------------------------------------
-  // LIVE CLOCK
-  // -------------------------------------------------------
-
   useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-
+    const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // -------------------------------------------------------
-  // CHECK PROVIDER FOR OTP / SMS
-  // -------------------------------------------------------
-
+  // Poll the provider every 3 seconds while the number is active. The
+  // response carries the full chat, so a code appears instantly on arrival.
   useEffect(() => {
-    if (!order || order.status !== 'active') {
-      return;
-    }
+    if (!order || order.status !== 'active') return;
 
-    const timer = setInterval(async () => {
+    let stopped = false;
+    let timer = null;
+
+    const tick = async () => {
+      if (stopped) return;
+
       try {
         const res = await base44.functions.invoke('virtualNumbers', {
-          action: 'provider_check',
-          rentalId: order.id,
+          action: 'checkOtp',
+          rentalId: order.id
         });
+        const data = res?.data || res;
 
-        const data = res?.data || res || {};
+        if (!stopped && data?.success && data.order) {
+          setOrder(data.order);
+          setMessages(Array.isArray(data.messages) ? data.messages : []);
 
-        if (
-          data?.otp ||
-          (
-            data?.status &&
-            data.status !== 'waiting' &&
-            data.status !== 'active'
-          )
-        ) {
-          if (data?.otp) {
-            toast({
-              title: 'New verification message received 🔑',
-            });
+          if (data.justReceived) {
+            toast({ title: 'Verification code received 🔑' });
           }
-
-          await refresh();
-          await load();
         }
       } catch (error) {
-        console.error('PROVIDER CHECK ERROR:', error);
+        // Keep the chat open and retry on the next tick.
       }
-    }, 15000);
 
-    return () => clearInterval(timer);
-  }, [order, load, refresh, toast]);
+      if (!stopped) timer = setTimeout(tick, POLL_MS);
+    };
 
-  // -------------------------------------------------------
-  // COUNTDOWN
-  // -------------------------------------------------------
+    tick();
 
-  const remaining =
-    order?.expiresAt
-      ? Math.max(
-          0,
-          new Date(order.expiresAt).getTime() - now
-        )
-      : 0;
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [order?.id, order?.status]);
 
-  const mm = String(
-    Math.floor(remaining / 60000)
-  ).padStart(2, '0');
+  const remaining = order?.expiresAt
+    ? Math.max(0, new Date(order.expiresAt).getTime() - now)
+    : 0;
 
-  const ss = String(
-    Math.floor((remaining % 60000) / 1000)
-  ).padStart(2, '0');
+  const mm = String(Math.floor(remaining / 60000)).padStart(2, '0');
+  const ss = String(Math.floor((remaining % 60000) / 1000)).padStart(2, '0');
 
-  // -------------------------------------------------------
-  // ORDER STATE
-  // -------------------------------------------------------
-
-  const isActive =
-    order?.status === 'active';
-
-  const isRent =
-    order?.product === 'rent';
-
-  const isEmail =
-    order?.product === 'email';
-
-  const canCancel =
-    isActive &&
-    !order?.otpReceived &&
-    !isRent;
+  const isActive = order?.status === 'active';
+  const isRent = order?.product === 'rent';
+  const isEmail = order?.product === 'email';
+  const isRefunded = order?.refundStatus === 'REFUNDED';
+  const canCancel = isActive && !order?.otpReceived && !isRent;
 
   const statusLabel = !order
     ? ''
-    : isRent && isActive
-      ? `Active — yours for ${order.duration || '1'} month${
-          (order.duration || '1') !== '1' ? 's' : ''
-        }`
+    : isRefunded && !isActive
+      ? 'Refunded to your wallet'
       : STATUS_LABELS[order.status] || order.status;
 
-  const expiryDate =
-    order?.expiresAt
-      ? new Date(order.expiresAt).toLocaleDateString(
-          undefined,
-          {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-          }
-        )
-      : '';
-
-  const serviceLabel = order
-    ? String(order.service || '').replace(
-        /\s*\(.*\)\s*$/,
-        ''
-      )
+  const expiryDate = order?.expiresAt
+    ? new Date(order.expiresAt).toLocaleDateString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
+      })
     : '';
 
-  // -------------------------------------------------------
-  // COPY NUMBER / EMAIL
-  // -------------------------------------------------------
+  const serviceLabel = order
+    ? String(order.service || '').replace(/\s*\(.*\)\s*$/, '')
+    : '';
 
   const copyHandle = async () => {
-    if (!order?.handle) {
-      return;
-    }
+    if (!order?.handle) return;
 
     try {
       if (navigator.clipboard) {
-        await navigator.clipboard.writeText(
-          order.handle
-        );
+        await navigator.clipboard.writeText(order.handle);
       }
     } catch (error) {
       console.error('COPY ERROR:', error);
     }
 
     setCopied(true);
-
-    setTimeout(() => {
-      setCopied(false);
-    }, 1600);
+    setTimeout(() => setCopied(false), 1600);
   };
 
-  // -------------------------------------------------------
-  // CANCEL ORDER
-  // -------------------------------------------------------
-
   const cancelRequest = async () => {
-    if (!order?.id || busy) {
-      return;
-    }
+    if (!order?.id || busy) return;
 
     setBusy(true);
 
     try {
-      await base44.functions.invoke(
-        'virtualNumbers',
-        {
-          action: 'provider_cancel',
-          rentalId: order.id,
-        }
-      );
+      const res = await base44.functions.invoke('virtualNumbers', {
+        action: 'cancel',
+        rentalId: order.id
+      });
+      const data = res?.data || res;
+
+      if (!data?.success) {
+        throw new Error(data?.error || 'Unable to cancel this request.');
+      }
 
       toast({
-        title: 'Request cancelled',
+        title: 'Cancelled and refunded',
         description:
-          'Your refund has been processed to your wallet.',
+          data.message || 'Your refund has been credited to your wallet.'
       });
 
       setConfirmCancel(false);
-
       await refresh();
       await load();
     } catch (error) {
-      console.error(
-        'CANCEL REQUEST ERROR:',
-        error
-      );
-
-      const errorData =
-        error?.response?.data;
+      const errorData = error?.response?.data;
 
       toast({
         title: 'Cannot cancel',
@@ -267,7 +198,7 @@ export default function VirtualNumberOrder() {
           errorData?.error ||
           error?.message ||
           'Unable to cancel this request.',
-        variant: 'destructive',
+        variant: 'destructive'
       });
 
       setConfirmCancel(false);
@@ -276,36 +207,25 @@ export default function VirtualNumberOrder() {
     }
   };
 
-  // -------------------------------------------------------
-  // LOADING
-  // -------------------------------------------------------
-
   if (order === null) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-amber-400" />
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
       </div>
     );
   }
 
-  // -------------------------------------------------------
-  // ORDER NOT FOUND
-  // -------------------------------------------------------
-
   if (order === false) {
     return (
-      <div className="rounded-3xl border border-mk-border bg-mk-card2 p-8 text-center space-y-3">
-        <p className="text-sm text-slate-400">
-          We couldn't find this order. It may belong to
-          another account.
+      <div className="mx-auto max-w-2xl space-y-3 rounded-3xl border border-blue-200 bg-white p-8 text-center">
+        <p className="text-sm text-slate-500">
+          We couldn't find this order. It may belong to another account.
         </p>
 
         <Button
           variant="outline"
-          className="border-mk-border text-slate-200"
-          onClick={() =>
-            navigate('/app/virtual-numbers')
-          }
+          className="border-blue-200 text-blue-700"
+          onClick={() => navigate('/app/virtual-numbers')}
         >
           Back to Virtual Numbers
         </Button>
@@ -313,195 +233,134 @@ export default function VirtualNumberOrder() {
     );
   }
 
-  // -------------------------------------------------------
-  // EMPTY CHAT MESSAGE
-  // -------------------------------------------------------
-
   const emptyHint = isActive
-    ? isRent
-      ? 'Your rented number is live — every SMS it receives appears here automatically.'
-      : isEmail
-        ? 'Waiting for your verification email… it will appear here automatically.'
-        : 'Waiting for verification code...'
+    ? 'Your verification code will appear here the moment the provider delivers it.'
     : 'This order has ended.';
 
-  // -------------------------------------------------------
-  // PAGE
-  // -------------------------------------------------------
-
   return (
-    <div className="space-y-4">
-
-      {/* BACK BUTTON */}
+    <div className="mx-auto max-w-2xl space-y-3">
       <button
-        onClick={() =>
-          navigate('/app/virtual-numbers')
-        }
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-400 hover:text-white"
+        onClick={() => navigate('/app/virtual-numbers')}
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-blue-600"
       >
-        <ArrowLeft className="w-4 h-4" />
+        <ArrowLeft className="h-4 w-4" />
         Virtual Numbers
       </button>
 
-      {/* MAIN CHAT CARD */}
-      <div className="flex flex-col h-[calc(100dvh-13rem)] min-h-[480px] rounded-3xl overflow-hidden border border-mk-border bg-mk-bg">
-
+      <div className="flex h-[calc(100dvh-13rem)] min-h-[520px] flex-col overflow-hidden rounded-3xl border border-blue-200 bg-white shadow-sm">
         {/* HEADER */}
-        <div className="bg-amber-400 px-4 pt-4 pb-3">
-
+        <div className="bg-blue-600 px-4 pb-3 pt-4 text-white">
           <div className="flex items-start justify-between gap-3">
-
             <div className="min-w-0">
-
-              <h1 className="font-heading text-lg font-extrabold text-slate-900 truncate capitalize">
+              <h1 className="truncate font-heading text-lg font-extrabold capitalize">
                 {serviceLabel}
               </h1>
-
-              <p className="text-[11px] font-bold text-slate-700 font-mono mt-0.5">
+              <p className="mt-0.5 font-mono text-[11px] font-bold text-blue-100">
                 {order.rentalRef}
               </p>
-
             </div>
 
-            {/* SHORT TERM COUNTDOWN */}
             {isActive && !isRent && (
-              <div className="shrink-0 rounded-xl bg-slate-900/90 px-3 py-1.5 text-center">
-
-                <div className="flex items-center gap-1.5 text-[9px] font-bold text-amber-400 uppercase tracking-wide">
-                  <Timer className="w-3 h-3" />
-                  Time left
+              <div className="shrink-0 rounded-xl bg-white/15 px-3 py-1.5 text-center">
+                <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-blue-100">
+                  <Timer className="h-3 w-3" />
+                  {remaining > 0 ? 'Time left' : 'Expiring'}
                 </div>
-
-                <div className="text-sm font-extrabold text-white font-mono tabular-nums">
+                <div className="font-mono text-sm font-extrabold tabular-nums text-white">
                   {mm}:{ss}
                 </div>
-
               </div>
             )}
 
-            {/* RENTAL EXPIRY */}
             {isActive && isRent && (
-              <div className="shrink-0 rounded-xl bg-slate-900/90 px-3 py-1.5 text-center">
-
-                <div className="flex items-center gap-1.5 text-[9px] font-bold text-amber-400 uppercase tracking-wide">
-                  <CalendarClock className="w-3 h-3" />
+              <div className="shrink-0 rounded-xl bg-white/15 px-3 py-1.5 text-center">
+                <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-blue-100">
+                  <CalendarClock className="h-3 w-3" />
                   Rented until
                 </div>
-
-                <div className="text-xs font-extrabold text-white mt-0.5">
+                <div className="mt-0.5 text-xs font-extrabold text-white">
                   {expiryDate}
                 </div>
-
               </div>
             )}
-
           </div>
 
-          {/* COUNTRY + PRICE */}
-          <div className="mt-2.5 flex items-center gap-3 text-[11px] font-bold text-slate-800">
-
-            {order.country && (
-              <span className="inline-flex items-center gap-1 truncate">
-                <span aria-hidden>
-                  {COUNTRY_FLAGS[order.country] || '🌐'}
-                </span>
-
-                {order.country}
-              </span>
-            )}
-
-            <span className="ml-auto shrink-0">
-              Paid {formatNaira(order.amount)}
-            </span>
-
+          <div className="mt-2.5 flex items-center gap-3 text-[11px] font-bold text-blue-100">
+            {order.country && <span className="truncate">{order.country}</span>}
+            <span className="ml-auto shrink-0">Paid {formatNaira(order.amount)}</span>
           </div>
 
-          {/* TRANSACTION */}
-          <div className="mt-1 text-[10px] font-mono font-bold text-slate-700 truncate">
+          <div className="mt-1 truncate font-mono text-[10px] font-bold text-blue-200">
             Transaction ID: {order.transactionId}
           </div>
-
         </div>
 
-        {/* NUMBER / EMAIL */}
+        {/* NUMBER */}
         {order.handle && (
-          <div className="bg-mk-card border-b border-mk-border px-4 py-3 flex items-center justify-between gap-3">
-
+          <div className="flex items-center justify-between gap-3 border-b border-blue-100 bg-blue-50 px-4 py-3">
             <div className="min-w-0">
-
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">
+              <div className="text-[10px] font-bold uppercase tracking-wide text-blue-600">
                 {isEmail
                   ? 'Your temporary email address'
                   : isRent
                     ? 'Your rented number'
                     : 'Your number'}
               </div>
-
-              <div className="text-base font-extrabold text-white font-mono break-all select-all">
+              <div className="select-all break-all font-mono text-base font-extrabold text-slate-900">
                 {order.handle}
               </div>
-
             </div>
 
             <Button
               size="sm"
               variant="outline"
-              className="h-9 rounded-full border-amber-400/50 text-amber-400 hover:bg-amber-400/10 hover:text-amber-300 shrink-0"
+              className="h-9 shrink-0 rounded-full border-blue-300 bg-white text-blue-700 hover:bg-blue-100"
               onClick={copyHandle}
             >
               {copied ? (
                 <>
-                  <Check className="w-3.5 h-3.5 mr-1" />
+                  <Check className="mr-1 h-3.5 w-3.5" />
                   Copied
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 mr-1" />
+                  <Copy className="mr-1 h-3.5 w-3.5" />
                   Copy
                 </>
               )}
             </Button>
-
           </div>
         )}
 
         {/* STATUS */}
-        <div className="px-4 py-2.5 border-b border-mk-border flex items-center gap-2">
-
+        <div className="flex items-center gap-2 border-b border-blue-100 bg-white px-4 py-2.5">
           <span
-            className={
-              'w-2 h-2 rounded-full shrink-0 ' +
-              (
-                order.status === 'completed'
-                  ? 'bg-emerald-400'
-                  : order.status === 'active'
-                    ? 'bg-amber-400 animate-pulse'
-                    : 'bg-slate-500'
-              )
-            }
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              order.status === 'completed'
+                ? 'bg-emerald-500'
+                : isActive
+                  ? 'bg-blue-500 animate-pulse'
+                  : 'bg-slate-400'
+            }`}
           />
-
           <span
-            className={
-              'text-[11px] font-bold ' +
-              (
-                order.status === 'completed'
-                  ? 'text-emerald-400'
-                  : order.status === 'active'
-                    ? 'text-amber-400'
-                    : 'text-slate-400'
-              )
-            }
+            className={`text-[11px] font-bold ${
+              order.status === 'completed'
+                ? 'text-emerald-600'
+                : isActive
+                  ? 'text-blue-600'
+                  : 'text-slate-500'
+            }`}
           >
             {statusLabel}
           </span>
-
         </div>
 
-        {/* OTP / SMS CHAT */}
+        {/* CHAT */}
         <OtpChatFeed
           messages={messages}
           emptyHint={emptyHint}
+          typing={isActive && !order.otpReceived}
           highlight={
             order.handle
               ? {
@@ -510,72 +369,53 @@ export default function VirtualNumberOrder() {
                     : isRent
                       ? 'Your rented number'
                       : 'Your number',
-                  value: order.handle,
+                  value: order.handle
                 }
               : null
           }
         />
 
         {/* FOOTER */}
-        <div className="border-t border-mk-border px-4 py-3 space-y-2.5 sheet-safe-bottom">
-
-          {/* COMPLETED */}
+        <div className="sheet-safe-bottom space-y-2.5 border-t border-blue-100 bg-white px-4 py-3">
           {order.status === 'completed' && (
-            <p className="text-[11px] font-bold text-emerald-400 text-center">
-              Verification message received — your code
-              is in the chat above.
+            <p className="text-center text-[11px] font-bold text-emerald-600">
+              Verification message received — your code is in the chat above.
             </p>
           )}
 
-          {/* REFUNDED */}
-          {order.refundStatus === 'REFUNDED' && (
-            <p className="text-[11px] font-bold text-emerald-400 text-center">
-              Refunded:{' '}
-              {formatNaira(
-                order.refundAmount ||
-                order.amount
-              )}{' '}
-              credited back to your wallet.
+          {isRefunded && (
+            <p className="text-center text-[11px] font-bold text-emerald-600">
+              Refunded: {formatNaira(order.refundAmount || order.amount)} credited
+              back to your wallet.
             </p>
           )}
 
-          {/* TYPING */}
-          {isActive && !order.otpReceived && (
-            <TypingIndicator visible />
-          )}
-
-          {/* RENTAL WARNING */}
           {isActive && isRent && (
-            <p className="text-[11px] text-slate-500 text-center">
-              Long-term rentals cannot be cancelled once
-              purchased.
+            <p className="text-center text-[11px] text-slate-500">
+              Long-term rentals cannot be cancelled once purchased.
             </p>
           )}
 
-          {/* CANCEL */}
           {isActive && !isRent && (
             confirmCancel ? (
-              <div className="rounded-2xl border border-mk-border bg-mk-card p-3 space-y-2.5">
-
-                <p className="text-xs text-slate-200">
-                  Cancel this number request and receive a
-                  refund if the request is eligible?
+              <div className="space-y-2.5 rounded-2xl border border-blue-100 bg-blue-50 p-3">
+                <p className="text-xs text-slate-700">
+                  Cancel this number and refund the full amount to your wallet?
                 </p>
 
                 <div className="flex gap-2">
-
                   <Button
                     size="sm"
-                    className="h-10 flex-1 bg-rose-500 hover:bg-rose-500/90 text-white font-bold"
+                    className="h-10 flex-1 bg-blue-600 font-bold text-white hover:bg-blue-700"
                     disabled={busy}
                     onClick={cancelRequest}
                   >
                     {busy ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <>
-                        <Ban className="w-4 h-4 mr-1" />
-                        Cancel Request
+                        <Ban className="mr-1 h-4 w-4" />
+                        Cancel & refund
                       </>
                     )}
                   </Button>
@@ -583,61 +423,47 @@ export default function VirtualNumberOrder() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-10 flex-1 border-mk-border text-slate-200 font-bold"
+                    className="h-10 flex-1 border-blue-200 bg-white font-bold text-slate-700"
                     disabled={busy}
-                    onClick={() =>
-                      setConfirmCancel(false)
-                    }
+                    onClick={() => setConfirmCancel(false)}
                   >
-                    Keep Number
+                    Keep number
                   </Button>
-
                 </div>
               </div>
             ) : canCancel ? (
               <Button
                 variant="outline"
-                className="w-full h-11 border-mk-border text-slate-300 hover:text-white font-semibold"
-                onClick={() =>
-                  setConfirmCancel(true)
-                }
+                className="h-11 w-full border-blue-200 font-semibold text-blue-700 hover:bg-blue-50"
+                onClick={() => setConfirmCancel(true)}
               >
-                <Ban className="w-4 h-4 mr-1.5" />
-                Cancel & Refund
+                <Ban className="mr-1.5 h-4 w-4" />
+                Cancel & refund
               </Button>
             ) : (
-              <p className="text-[11px] text-slate-500 text-center">
-                This request has already received a
-                verification message and may no longer be
-                eligible for cancellation.
+              <p className="text-center text-[11px] text-slate-500">
+                This request already received a verification message and can no
+                longer be cancelled.
               </p>
             )
           )}
 
-          {/* ADMIN CHAT */}
           <Button
             variant="outline"
-            className="w-full h-11 border-amber-400/40 text-amber-400 hover:bg-amber-400/10 hover:text-amber-300 font-semibold"
-            onClick={() =>
-              setAdminOpen(true)
-            }
+            className="h-11 w-full border-blue-200 font-semibold text-blue-700 hover:bg-blue-50"
+            onClick={() => setAdminOpen(true)}
           >
-            <ShieldCheck className="w-4 h-4 mr-1.5" />
+            <ShieldCheck className="mr-1.5 h-4 w-4" />
             Chat with Admin
           </Button>
-
         </div>
       </div>
 
-      {/* ADMIN CHAT SHEET */}
       <AdminChatSheet
         open={adminOpen}
-        onClose={() =>
-          setAdminOpen(false)
-        }
+        onClose={() => setAdminOpen(false)}
         context={`Order ${order.rentalRef}`}
       />
-
     </div>
   );
-    }
+}

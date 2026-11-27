@@ -288,7 +288,7 @@ export async function getSmsPrice(server, serviceName, country) {
   return await serverFetch(server, '/sms4/prices?serviceName=' + encodeURIComponent(serviceName));
 }
 
-export async function buySmsNumber(server, serviceName, country) {
+export async function buySmsNumber(server, serviceName, country, maxPrice) {
   if (isSmspool(server)) {
     const exactName = await smspoolExactName(server, serviceName);
     if (!exactName) throw smspoolUnavailable('That service is not available on this server.');
@@ -307,7 +307,10 @@ export async function buySmsNumber(server, serviceName, country) {
   }
   return await serverFetch(server, '/sms4/buy', {
     method: 'POST',
-    body: JSON.stringify({ serviceName })
+    body: JSON.stringify({
+      serviceName,
+      ...(Number(maxPrice) > 0 ? { maxPrice: String(maxPrice) } : {})
+    })
   });
 }
 

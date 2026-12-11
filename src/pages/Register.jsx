@@ -1,244 +1,146 @@
-import React,{useState} from "react";
-import {Link,useLocation} from "react-router-dom";
+
+import React,{useEffect,useState} from "react";
+import {Link,useNavigate} from "react-router-dom";
 import {supabase} from "@/api/supabaseClient";
-import {Button} from "@/components/ui/button";
-import {Input} from "@/components/ui/input";
-import {Label} from "@/components/ui/label";
-import {UserPlus,Mail,Lock,Loader2,User,AtSign,Phone} from "lucide-react";
-import {InputOTP,InputOTPGroup,InputOTPSlot} from "@/components/ui/input-otp";
-import AuthLayout from "@/components/AuthLayout";
-import GoogleIcon from "@/components/GoogleIcon";
-import {toast} from "@/components/ui/use-toast";
-import {safeReturnTo} from "@/lib/authReturnTo";
-import SignupPromoInput from "@/components/app/SignupPromoInput";
+import {Lock,ShieldCheck,Loader2,CheckCircle} from "lucide-react";
 
-export default function Register(){
- const location=useLocation();
- const [fullName,setFullName]=useState("");
- const [username,setUsername]=useState("");
- const [phone,setPhone]=useState("");
- const [promoCode,setPromoCode]=useState("");
- const [referralCode,setReferralCode]=useState("");
- const [email,setEmail]=useState("");
+export default function ResetPassword(){
+ const navigate=useNavigate();
  const [password,setPassword]=useState("");
- const [confirmPassword,setConfirmPassword]=useState("");
- const [error,setError]=useState("");
+ const [confirm,setConfirm]=useState("");
+ const [ready,setReady]=useState(false);
+ const [checking,setChecking]=useState(true);
  const [loading,setLoading]=useState(false);
- const [showOtp,setShowOtp]=useState(false);
- const [otpCode,setOtpCode]=useState("");
+ const [error,setError]=useState("");
+ const [success,setSuccess]=useState(false);
 
- React.useEffect(()=>{
-  const ref=new URLSearchParams(location.search).get("ref");
-  if(ref){
-   const code=ref.toUpperCase().slice(0,40);
-   setReferralCode(code);
-   const pending=JSON.parse(localStorage.getItem("moscopay_pending_onboarding")||"{}");
-   localStorage.setItem("moscopay_pending_onboarding",JSON.stringify({...pending,referralCode:code}));
-  }
- },[location.search]);
+ useEffect(()=>{
+  let active=true;
 
- const handleSubmit=async e=>{
+  const checkSession=async()=>{
+   try{
+    const {data,error}=await supabase.auth.getSession();
+    if(error)throw error;
+    if(!active)return;
+
+    const verified=sessionStorage.getItem("moscopay_recovery_verified")==="true";
+    if(data.session&&verified){
+     setReady(true);
+    }else{
+     setReady(false);
+     setError("Your recovery session is missing or expired. Request a new recovery code.");
+    }
+   }catch(err){
+    if(active)setError(err.message||"Unable to verify recovery session.");
+   }finally{
+    if(active)setChecking(false);
+   }
+  };
+
+  checkSession();
+
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+   if(!active)return;
+   if(event==="PASSWORD_RECOVERY"&&session){
+    sessionStorage.setItem("moscopay_recovery_verified","true");
+    setReady(true);
+    setError("");
+    setChecking(false);
+   }
+  });
+
+  return()=>{
+   active=false;
+   subscription.unsubscribe();
+  };
+ },[]);
+
+ const submit=async e=>{
   e.preventDefault();
   setError("");
-  if(password!==confirmPassword)return setError("Passwords do not match");
-  if(!fullName.trim()||!username.trim()||!phone.trim())return setError("Please fill in your full name, username and phone number");
-  if(password.length<8)return setError("Password must be at least 8 characters");
 
-  const pending={
-   fullName:fullName.trim(),
-   username:username.trim().toLowerCase(),
-   phone:phone.trim(),
-   promoCode:promoCode.trim(),
-   referralCode:referralCode.trim()
-  };
-  localStorage.setItem("moscopay_pending_onboarding",JSON.stringify(pending));
+  if(password.length<8)return setError("Password must contain at least 8 characters.");
+  if(password!==confirm)return setError("Passwords do not match.");
+
   setLoading(true);
-
   try{
-   const {data,error}=await supabase.auth.signUp({
-    email:email.trim().toLowerCase(),
-    password,
-    options:{
-     data:{
-      full_name:pending.fullName,
-      username:pending.username,
-      phone:pending.phone,
-      promo_code:pending.promoCode||null,
-      referral_code:pending.referralCode||null
-     },
-     emailRedirectTo:window.location.origin+safeReturnTo()
-    }
-   });
+   const {data:sessionData,error:sessionError}=await supabase.auth.getSession();
+   if(sessionError)throw sessionError;
+   if(!sessionData.session)throw new Error("Your recovery session expired. Request another code.");
+
+   const {error}=await supabase.auth.updateUser({password});
    if(error)throw error;
-   if(data.session){
-    localStorage.removeItem("moscopay_pending_onboarding");
-    window.location.href=safeReturnTo();
-   }else{
-    setShowOtp(true);
-    toast({title:"Verification code sent",description:"Check your email for your six-digit code."});
-   }
+
+   setSuccess(true);
+   sessionStorage.removeItem("moscopay_recovery_verified");
+
+   await supabase.auth.signOut();
+
+   setTimeout(()=>navigate("/login",{replace:true}),1800);
   }catch(err){
-   setError(err.message||"Registration failed");
+   setError(err.message||"Password update failed.");
   }finally{
    setLoading(false);
   }
  };
-
- const handleVerify=async()=>{
-  setError("");
-  if(otpCode.length!==6)return setError("Enter the six-digit code");
-  setLoading(true);
-  try{
-   const {error}=await supabase.auth.verifyOtp({
-    email:email.trim().toLowerCase(),
-    token:otpCode,
-    type:"signup"
-   });
-   if(error)throw error;
-   localStorage.removeItem("moscopay_pending_onboarding");
-   window.location.href=safeReturnTo();
-  }catch(err){
-   setError(err.message||"Invalid verification code");
-  }finally{
-   setLoading(false);
-  }
- };
-
- const handleResend=async()=>{
-  setError("");
-  setLoading(true);
-  try{
-   const {error}=await supabase.auth.resend({
-    type:"signup",
-    email:email.trim().toLowerCase()
-   });
-   if(error)throw error;
-   toast({title:"Code sent",description:"Check your email for the new code."});
-  }catch(err){
-   setError(err.message||"Failed to resend code");
-  }finally{
-   setLoading(false);
-  }
- };
-
- const handleGoogle=async()=>{
-  setError("");
-  const ref=new URLSearchParams(location.search).get("ref");
-  if(ref)localStorage.setItem("moscopay_pending_onboarding",JSON.stringify({referralCode:ref.toUpperCase().slice(0,40)}));
-  setLoading(true);
-  try{
-   const {error}=await supabase.auth.signInWithOAuth({
-    provider:"google",
-    options:{redirectTo:window.location.origin+safeReturnTo()}
-   });
-   if(error)throw error;
-  }catch(err){
-   setError(err.message||"Google sign-up failed");
-   setLoading(false);
-  }
- };
-
- if(showOtp)return(
-  <AuthLayout icon={Mail} title="Verify your email" subtitle={`We sent a code to ${email}`}>
-   {error&&<div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">{error}</div>}
-   <div className="flex justify-center mb-6">
-    <InputOTP maxLength={6} value={otpCode} onChange={setOtpCode} autoFocus autoComplete="one-time-code">
-     <InputOTPGroup>
-      {[0,1,2,3,4,5].map(i=><InputOTPSlot key={i} index={i}/>)}
-     </InputOTPGroup>
-    </InputOTP>
-   </div>
-   <Button className="w-full h-12 font-medium" onClick={handleVerify} disabled={loading||otpCode.length!==6}>
-    {loading?<><Loader2 className="w-4 h-4 mr-2 animate-spin"/>Verifying...</>:"Verify"}
-   </Button>
-   <p className="text-center text-sm text-muted-foreground mt-4">
-    Didn't receive the code?{" "}
-    <button onClick={handleResend} disabled={loading} className="text-primary font-medium hover:underline">Resend</button>
-   </p>
-  </AuthLayout>
- );
 
  return(
-  <AuthLayout icon={UserPlus} title="Create your account" subtitle="Sign up to get started"
-   footer={<>Already have an account?{" "}
-    <Link to={"/login"+(safeReturnTo()!=="/app"?"?returnTo="+encodeURIComponent(safeReturnTo()):"")} className="text-primary font-medium hover:underline">Log in</Link>
-   </>}>
-   <Button variant="outline" className="w-full h-12 text-sm font-medium mb-6" onClick={handleGoogle} disabled={loading}>
-    <GoogleIcon className="w-5 h-5 mr-2"/>Continue with Google
-   </Button>
-
-   <div className="relative mb-6">
-    <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border"/></div>
-    <div className="relative flex justify-center text-xs uppercase"><span className="bg-card px-3 text-muted-foreground">or</span></div>
-   </div>
-
-   {error&&<div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">{error}</div>}
-
-   <form onSubmit={handleSubmit} className="space-y-4">
-    <div className="space-y-2">
-     <Label htmlFor="fullName">Full Name</Label>
-     <div className="relative">
-      <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/>
-      <Input id="fullName" type="text" autoComplete="name" placeholder="Adaeze Okafor" value={fullName} onChange={e=>setFullName(e.target.value)} className="pl-10 h-12" required/>
-     </div>
+  <main className="min-h-screen bg-[#07152e] text-white flex items-center justify-center p-5">
+   <section className="w-full max-w-md rounded-2xl border border-blue-900 bg-[#0d2040] p-7 shadow-2xl">
+    <div className="text-center mb-7">
+     <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-2xl font-black">M</div>
+     <h1 className="text-2xl font-bold">Create new password</h1>
+     <p className="mt-2 text-sm text-blue-200">Choose a secure password for your MoscoPay account.</p>
     </div>
 
-    <div className="grid grid-cols-2 gap-3">
-     <div className="space-y-2">
-      <Label htmlFor="username">Username</Label>
-      <div className="relative">
-       <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/>
-       <Input id="username" type="text" autoComplete="username" placeholder="adaeze_o" value={username} onChange={e=>setUsername(e.target.value)} className="pl-10 h-12" required/>
+    {error&&<div role="alert" className="mb-4 rounded-lg bg-red-500/10 p-3 text-sm text-red-200">{error}</div>}
+
+    {success?(
+     <div className="rounded-xl border border-green-500/30 bg-green-500/10 p-5 text-center text-green-300">
+      <CheckCircle className="mx-auto mb-3 h-9 w-9"/>
+      <p className="font-semibold">Password updated successfully!</p>
+      <p className="mt-2 text-sm">Taking you to login...</p>
+     </div>
+    ):checking?(
+     <p className="flex justify-center items-center gap-2 text-sm text-blue-200">
+      <Loader2 className="h-4 w-4 animate-spin"/>Checking recovery session...
+     </p>
+    ):ready?(
+     <form onSubmit={submit} className="space-y-4">
+      <div>
+       <label className="mb-2 block text-sm text-blue-100">New password</label>
+       <div className="relative">
+        <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-blue-300"/>
+        <input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full rounded-lg border border-blue-800 bg-[#07152e] p-3 pl-10 text-white outline-none focus:border-blue-400"/>
+       </div>
       </div>
-     </div>
-     <div className="space-y-2">
-      <Label htmlFor="phone">Phone Number</Label>
-      <div className="relative">
-       <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/>
-       <Input id="phone" type="tel" autoComplete="tel" placeholder="08012345678" value={phone} onChange={e=>setPhone(e.target.value)} className="pl-10 h-12" required/>
+
+      <div>
+       <label className="mb-2 block text-sm text-blue-100">Confirm new password</label>
+       <div className="relative">
+        <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-blue-300"/>
+        <input type="password" required minLength={8} autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} placeholder="Enter password again" className="w-full rounded-lg border border-blue-800 bg-[#07152e] p-3 pl-10 text-white outline-none focus:border-blue-400"/>
+       </div>
       </div>
+
+      <button type="submit" disabled={loading} className="w-full rounded-lg bg-blue-600 p-3 font-semibold hover:bg-blue-500 disabled:opacity-60">
+       {loading?<><Loader2 className="inline h-4 w-4 mr-2 animate-spin"/>Updating...</>:"Update password"}
+      </button>
+     </form>
+    ):(
+     <div className="text-center text-sm text-blue-200">
+      <p>Your recovery session is not active.</p>
+      <Link to="/forgot-password" className="mt-3 inline-block font-semibold text-blue-300 hover:text-white">Request another code</Link>
      </div>
-    </div>
+    )}
 
-    <div className="space-y-2">
-     <Label htmlFor="promoCode">Promo Code <span className="text-muted-foreground font-normal">(optional)</span></Label>
-     <SignupPromoInput value={promoCode} onChange={setPromoCode}/>
-    </div>
-
-    <div className="space-y-2">
-     <Label htmlFor="email">Email</Label>
-     <div className="relative">
-      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/>
-      <Input id="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} className="pl-10 h-12" required/>
-     </div>
-    </div>
-
-    <div className="space-y-2">
-     <Label htmlFor="password">Password</Label>
-     <div className="relative">
-      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/>
-      <Input id="password" type="password" autoComplete="new-password" placeholder="••••••••" value={password} onChange={e=>setPassword(e.target.value)} className="pl-10 h-12" required/>
-     </div>
-    </div>
-
-    <div className="space-y-2">
-     <Label htmlFor="confirm">Confirm Password</Label>
-     <div className="relative">
-      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/>
-      <Input id="confirm" type="password" autoComplete="new-password" placeholder="••••••••" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} className="pl-10 h-12" required/>
-     </div>
-    </div>
-
-    <Button type="submit" className="w-full h-12 font-medium" disabled={loading}>
-     {loading?<><Loader2 className="w-4 h-4 mr-2 animate-spin"/>Creating account...</>:"Create account"}
-    </Button>
-   </form>
-
-   <p className="mt-6 text-center text-xs text-muted-foreground">
-    By creating an account you agree to our{" "}
-    <Link to="/terms" className="text-primary hover:underline">Terms of Service</Link> and{" "}
-    <Link to="/privacy" className="text-primary hover:underline">Privacy Policy</Link>.
-   </p>
-  </AuthLayout>
+    <p className="mt-6 flex justify-center items-center gap-2 text-xs text-blue-400">
+     <ShieldCheck className="h-4 w-4"/>MoscoPay secure account recovery
+    </p>
+    <p className="mt-4 text-center text-sm text-blue-200">
+     <Link to="/login" className="text-blue-300 hover:text-white">Back to login</Link>
+    </p>
+   </section>
+  </main>
  );
-    }
+}

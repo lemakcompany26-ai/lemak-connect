@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Settings as SettingsIcon, Loader2, LogOut, ShieldCheck } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { supabase } from '@/api/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
@@ -23,7 +23,7 @@ const PREF_ROWS = [
 ];
 
 export default function Settings() {
-  const { preferences, setPreferences } = useApp();
+  const { preferences, setPreferences, profile } = useApp();
   const { logout } = useAuth();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -31,14 +31,40 @@ export default function Settings() {
   if (!preferences) return <div className="py-16 text-center text-sm text-muted-foreground">Loading settings…</div>;
 
   const update = async (key, value) => {
-    setSaving(true); setSaved(false);
-    const next = { ...preferences, [key]: value };
+    const userId = profile?.user_id || profile?.id;
+    if (!userId || saving) return;
+
+    setSaving(true);
+    setSaved(false);
+    const previous = preferences;
+    const next = { ...previous, [key]: value };
     setPreferences(next);
+
     try {
-      await base44.entities.NotificationPreference.update(preferences.id, { [key]: value });
+      const { error } = await supabase
+        .from('notification_preferences')
+        .upsert({
+          user_id: userId,
+          email_enabled: next.emailEnabled ?? true,
+          preferences: Object.fromEntries(
+            [...PREF_ROWS.map(([k]) => k), 'emailEnabled'].map(k => [k, next[k] ?? true])
+          ),
+          transaction_emails: next.transactionAlerts ?? true,
+          wallet_emails: next.walletAlerts ?? true,
+          marketplace_emails: next.marketplaceAlerts ?? true,
+          virtual_number_emails: next.virtualNumberAlerts ?? true,
+          smm_emails: next.smmAlerts ?? true,
+          security_emails: next.securityAlerts ?? true,
+          settings_emails: next.systemAlerts ?? true
+        }, { onConflict: 'user_id' });
+
+      if (error) throw error;
       setSaved(true);
-    } catch (e) { setPreferences(preferences); }
-    setSaving(false);
+    } catch (e) {
+      setPreferences(previous);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -51,7 +77,7 @@ export default function Settings() {
       <div className="rounded-3xl border border-border bg-card p-6 space-y-1">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-heading font-bold text-sm">Email notifications</h3>
-          <Switch checked={preferences.emailEnabled} onCheckedChange={v => update('emailEnabled', v)} />
+          <Switch checked={preferences.emailEnabled ?? true} onCheckedChange={v => update('emailEnabled', v)} />
         </div>
         {PREF_ROWS.map(([key, label, desc]) => (
           <div key={key} className="flex items-center justify-between gap-4 py-2.5 border-t border-border/60">
@@ -59,7 +85,7 @@ export default function Settings() {
               <Label className="text-sm font-medium">{label}</Label>
               <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>
             </div>
-            <Switch checked={preferences[key]} onCheckedChange={v => update(key, v)} />
+            <Switch checked={preferences[key] ?? true} onCheckedChange={v => update(key, v)} />
           </div>
         ))}
         <div className="pt-3 text-right">
@@ -69,7 +95,6 @@ export default function Settings() {
       </div>
 
       <SecurityPinCard />
-
       <BiometricCard />
 
       <div className="rounded-3xl border border-border bg-card p-6">
@@ -85,4 +110,4 @@ export default function Settings() {
       <DeleteAccountCard />
     </div>
   );
-}
+    }

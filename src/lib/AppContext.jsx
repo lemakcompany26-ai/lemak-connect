@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
-import { base44 } from '@/api/base44Client';
+
+import React, { createContext, useCallback, useContext, useState } from "react";
+import { supabase } from "@/api/supabaseClient";
 
 const AppContext = createContext(null);
 
@@ -10,28 +11,37 @@ export function AppProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    const res = await base44.functions.invoke('getMyProfile', {});
-    const d = res.data || res;
-    setProfile(d.profile || null);
-    setWallet(d.wallet || null);
-    setPreferences(d.preferences || null);
-    setLoading(false);
-    return d;
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("get-my-profile");
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+
+      setProfile(data?.profile || null);
+      setWallet(data?.wallet || null);
+      setPreferences(data?.preferences || null);
+      return data;
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const setWalletLocal = useCallback((w) => {
-    if (w) setWallet(prev => ({ ...(prev || {}), ...w }));
+  const setWalletLocal = useCallback((value) => {
+    if (value) setWallet(previous => ({ ...(previous || {}), ...value }));
   }, []);
 
   return (
-    <AppContext.Provider value={{ profile, wallet, preferences, loading, refresh, setWalletLocal, setProfile }}>
+    <AppContext.Provider value={{
+      profile, wallet, preferences, loading, refresh,
+      setWalletLocal, setProfile
+    }}>
       {children}
     </AppContext.Provider>
   );
 }
 
 export function useApp() {
-  const ctx = useContext(AppContext);
-  if (!ctx) throw new Error('useApp must be used within AppProvider');
-  return ctx;
+  const context = useContext(AppContext);
+  if (!context) throw new Error("useApp must be used within AppProvider");
+  return context;
 }

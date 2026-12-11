@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bell } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { supabase } from '@/api/supabaseClient';
 import { formatDate } from '@/lib/format';
 
 const TYPE_ICONS = {
@@ -11,27 +11,61 @@ const TYPE_ICONS = {
 export default function Notifications() {
   const [notifications, setNotifications] = useState(null);
 
+  const loadNotifications = async () => {
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) {
+      setNotifications([]);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('app_notifications')
+      .select('*')
+      .eq('user_id', auth.user.id)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    setNotifications(error ? [] : data || []);
+  };
+
   useEffect(() => {
-    base44.entities.Notification.list('-created_date', 50).then(setNotifications).catch(() => setNotifications([]));
+    loadNotifications();
   }, []);
 
   const markRead = async (n) => {
-    if (n.isRead) return;
-    try {
-      await base44.entities.Notification.update(n.id, { isRead: true });
-      setNotifications(prev => prev.map(x => x.id === n.id ? { ...x, isRead: true } : x));
-    } catch (e) { /* non-fatal */ }
+    if (n.read_at) return;
+
+    const readAt = new Date().toISOString();
+    const { error } = await supabase
+      .from('app_notifications')
+      .update({ read_at: readAt })
+      .eq('id', n.id);
+
+    if (!error) {
+      setNotifications(prev => prev.map(x => x.id === n.id ? { ...x, read_at: readAt } : x));
+    }
   };
 
   const markAllRead = async () => {
-    const unread = (notifications || []).filter(n => !n.isRead);
-    for (const n of unread) {
-      try { await base44.entities.Notification.update(n.id, { isRead: true }); } catch (e) { /* skip */ }
+    const unread = (notifications || []).filter(n => !n.read_at);
+    if (!unread.length) return;
+
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) return;
+
+    const { error } = await supabase
+      .from('app_notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('user_id', auth.user.id)
+      .is('read_at', null);
+
+    if (!error) {
+      const readAt = new Date().toISOString();
+      setNotifications(prev => prev.map(n => ({ ...n, read_at: n.read_at || readAt })));
     }
-    setNotifications(prev => prev.map(x => ({ ...x, isRead: true })));
   };
 
-  const unreadCount = (notifications || []).filter(n => !n.isRead).length;
+  const unreadCount = (notifications || []).filter(n => !n.read_at).length;
 
   return (
     <div className="space-y-6">
@@ -56,16 +90,16 @@ export default function Notifications() {
           </div>
         )}
         {notifications && notifications.map(n => (
-          <button key={n.id} onClick={() => markRead(n)} className={'w-full text-left rounded-2xl border p-4 transition-all ' + (n.isRead ? 'border-border bg-card' : 'border-primary/25 bg-primary/5')}>
+          <button key={n.id} onClick={() => markRead(n)} className={'w-full text-left rounded-2xl border p-4 transition-all ' + (n.read_at ? 'border-border bg-card' : 'border-primary/25 bg-primary/5')}>
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center text-lg shrink-0">{TYPE_ICONS[n.type] || '🔔'}</div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-bold">{n.title}</span>
-                  {!n.isRead && <span className="w-2 h-2 rounded-full bg-primary" />}
+                  {!n.read_at && <span className="w-2 h-2 rounded-full bg-primary" />}
                 </div>
                 <p className="mt-0.5 text-sm text-muted-foreground leading-relaxed">{n.message}</p>
-                <div className="mt-1.5 text-[11px] text-muted-foreground/70">{formatDate(n.created_date)}</div>
+                <div className="mt-1.5 text-[11px] text-muted-foreground/70">{formatDate(n.created_at)}</div>
               </div>
             </div>
           </button>
@@ -73,4 +107,4 @@ export default function Notifications() {
       </div>
     </div>
   );
-}
+      }

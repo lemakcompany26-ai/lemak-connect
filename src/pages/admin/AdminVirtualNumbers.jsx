@@ -1,104 +1,17 @@
-import { useEffect, useState } from 'react';
-import { Loader2, Phone } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
-import { formatNaira, formatDate } from '@/lib/format';
 
-// Admin-only virtual numbers dashboard. Admins can see internal provider
-// details (provider, server, request id, cost, markup) — customers never can.
-export default function AdminVirtualNumbers() {
-  const [data, setData] = useState(null);
+import {useEffect,useState} from "react";
+import {Loader2,Phone,RefreshCw,CheckCircle2,XCircle} from "lucide-react";
+import {supabase} from "@/api/supabaseClient";
+import {Button} from "@/components/ui/button";
 
-  useEffect(() => {
-    base44.functions.invoke('virtualNumbers', { action: 'vn_admin_stats' })
-      .then(res => setData(res.data || res))
-      .catch(() => setData({ error: true }));
-  }, []);
-
-  if (data === null) {
-    return <div className="p-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-primary" /></div>;
-  }
-  if (data.error) {
-    return <p className="text-sm text-muted-foreground">Could not load virtual number stats. Do you have admin access?</p>;
-  }
-
-  const { stats, orders } = data;
-  const cards = [
-    ['Total orders', stats.total],
-    ['Active numbers', stats.active],
-    ['Waiting for OTP', stats.waiting],
-    ['Completed', stats.completed],
-    ['Expired', stats.expired],
-    ['Cancelled', stats.cancelled],
-    ['Refunded', stats.refunded],
-    ['Revenue', formatNaira(stats.revenue)],
-    ['Provider cost', formatNaira(stats.providerCost)],
-    ['Profit (markup)', formatNaira(stats.profit)]
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5">
-          <Phone className="w-6 h-6 text-primary" /> Virtual Numbers
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">Live OTP number and email orders across all providers.</p>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {cards.map(([label, value]) => (
-          <div key={label} className="rounded-2xl border border-border bg-card p-4">
-            <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">{label}</div>
-            <div className="text-lg font-extrabold mt-1">{value}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="rounded-2xl border border-border bg-card overflow-hidden">
-        <div className="px-5 py-4 border-b border-border">
-          <h3 className="font-heading font-bold text-sm">Recent live orders</h3>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Internal view — provider details visible to admins only.</p>
-        </div>
-        {(!orders || orders.length === 0) ? (
-          <p className="px-5 py-8 text-sm text-muted-foreground">No live virtual number orders yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-left text-muted-foreground border-b border-border">
-                  <th className="px-4 py-2.5 font-semibold">Date</th>
-                  <th className="px-4 py-2.5 font-semibold">Reference</th>
-                  <th className="px-4 py-2.5 font-semibold">Service</th>
-                  <th className="px-4 py-2.5 font-semibold">Country</th>
-                  <th className="px-4 py-2.5 font-semibold">Provider</th>
-                  <th className="px-4 py-2.5 font-semibold">Server</th>
-                  <th className="px-4 py-2.5 font-semibold">Request ID</th>
-                  <th className="px-4 py-2.5 font-semibold">Customer price</th>
-                  <th className="px-4 py-2.5 font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map(o => (
-                  <tr key={o.id} className="border-b border-border/60">
-                    <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(o.createdAt)}</td>
-                    <td className="px-4 py-2.5 font-mono">{o.rentalRef}</td>
-                    <td className="px-4 py-2.5 capitalize">{o.service}</td>
-                    <td className="px-4 py-2.5">{o.country || '—'}</td>
-                    <td className="px-4 py-2.5 capitalize">{o.provider}</td>
-                    <td className="px-4 py-2.5 uppercase">{o.serverId}</td>
-                    <td className="px-4 py-2.5 font-mono max-w-32 truncate" title={o.providerOrderId}>{o.providerOrderId || '—'}</td>
-                    <td className="px-4 py-2.5 font-semibold">{formatNaira(o.customerPrice)}</td>
-                    <td className="px-4 py-2.5">
-                      <span className={'font-semibold capitalize ' + (o.status === 'completed' ? 'text-emerald-600' : o.status === 'active' ? 'text-blue-600' : 'text-muted-foreground')}>
-                        {o.status}{o.otpReceived ? ' · OTP' : ''}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+export default function AdminVirtualNumbers(){
+ const [checks,setChecks]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState("");
+ const load=async()=>{setLoading(true);setError("");try{const {data,error}=await supabase.functions.invoke("virtual-numbers",{body:{action:"provider_check"}});if(error)throw error;if(data?.error)throw Error(data.error);setChecks(data?.checks||[])}catch(e){setError(e.message||"Unable to check OTP providers.")}finally{setLoading(false)}};
+ useEffect(()=>{load()},[]);
+ return <div className="space-y-6">
+  <div className="flex items-center justify-between gap-3"><div><h1 className="text-2xl font-extrabold flex items-center gap-2"><Phone className="w-6 h-6"/>Virtual Number Providers</h1><p className="text-sm text-muted-foreground mt-1">Live configuration and connection checks for OTP providers.</p></div><Button variant="outline" onClick={load} disabled={loading}><RefreshCw className={"w-4 h-4 mr-2 "+(loading?"animate-spin":"")}/>Refresh</Button></div>
+  {error&&<p className="rounded-xl bg-red-50 text-red-700 p-3 text-sm">{error}</p>}
+  {loading&&!checks.length?<div className="p-10 flex justify-center"><Loader2 className="animate-spin"/></div>:<div className="grid gap-4 sm:grid-cols-2">{checks.map(c=><div key={c.server} className="rounded-2xl border bg-card p-5"><div className="flex justify-between items-center"><h3 className="font-bold">Server {String(c.server).toUpperCase()}</h3>{c.ok?<CheckCircle2 className="text-emerald-600"/>:<XCircle className={c.configured?"text-red-600":"text-amber-600"}/>}</div><p className="mt-2 text-sm">{!c.configured?"Not configured":c.ok?"Connected":"Connection failed"}</p>{c.balance!=null&&<p className="mt-2 text-sm text-muted-foreground">Provider balance: {String(c.balance)}</p>}{c.error&&<p className="mt-2 text-xs text-red-500 break-words">{c.error}</p>}</div>)}</div>}
+  <p className="text-xs text-muted-foreground border rounded-xl p-4">Provider credentials remain on the Supabase server. This page never displays API keys.</p>
+ </div>;
 }

@@ -1,153 +1,53 @@
-import { useEffect, useState } from 'react';
-import { Ticket, Loader2, RefreshCw } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
-import { Label } from '@/components/ui/label';
-import { useApp } from '@/lib/AppContext';
-import { formatNairaShort } from '@/lib/format';
+import {useEffect,useState} from 'react';
+import {Ticket,Loader2,RefreshCw} from 'lucide-react';
+import {supabase} from '@/api/supabaseClient';
+import {Label} from '@/components/ui/label';
+import {formatNairaShort} from '@/lib/format';
 import PurchaseFormFooter from '@/components/app/PurchaseFormFooter';
 import PurchaseSuccess from '@/components/app/PurchaseSuccess';
-import TransactionProcessingOverlay, { PROCESSING_DURATION_MS } from '@/components/app/TransactionProcessingOverlay';
+import TransactionProcessingOverlay,{PROCESSING_DURATION_MS} from '@/components/app/TransactionProcessingOverlay';
 
-const NETWORKS = ['MTN', 'GLO', 'AIRTEL', '9MOBILE'];
-const NETWORK_COLORS = { MTN: 'bg-yellow-400', GLO: 'bg-green-600', AIRTEL: 'bg-red-500', '9MOBILE': 'bg-emerald-700' };
+export default function Epin(){
+ const [products,setProducts]=useState(null),[errorLoad,setErrorLoad]=useState(''),[selectedPlan,setSelectedPlan]=useState(null),[quantity,setQuantity]=useState('1'),[phone,setPhone]=useState(''),[promo,setPromo]=useState(null),[loading,setLoading]=useState(false),[processing,setProcessing]=useState(false),[error,setError]=useState(''),[success,setSuccess]=useState(null),[pin,setPin]=useState(''),[biometricToken,setBiometricToken]=useState('');
 
-export default function Epin() {
-  const { setWalletLocal } = useApp();
-  const [network, setNetwork] = useState('MTN');
-  const [plans, setPlans] = useState(null);
-  const [plansError, setPlansError] = useState('');
-  const [selectedPlan, setSelectedPlan] = useState(null);
-  const [promo, setPromo] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [processing, setProcessing] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState(null);
-  const [pin, setPin] = useState('');
-  const [biometricToken, setBiometricToken] = useState('');
+ const loadProducts=async()=>{
+  setProducts(null);setErrorLoad('');
+  try{
+   const {data:d,error:e}=await supabase.functions.invoke('epin',{body:{action:'options',field:'product'}});
+   if(e)throw new Error(d?.error||e.message);
+   if(d?.error)throw new Error(d.error);
+   setProducts((Array.isArray(d)?d:[]).map(p=>({id:p.value,name:p.label,providerCost:Number(p.amount)||0,customerPrice:Number(p.amount)||0})));
+  }catch(e){setErrorLoad(e.message||'Could not load ePIN products');setProducts([]);}
+ };
+ useEffect(()=>{loadProducts();},[]);
 
-  const loadPlans = async () => {
-    setPlans(null); setPlansError(''); setSelectedPlan(null);
-    try {
-      const res = await base44.functions.invoke('vtuServices', { action: 'epin_plans' });
-      const d = res.data || res;
-      setPlans(d.plans || []);
-    } catch (err) {
-      const d = err.response && err.response.data;
-      setPlansError((d && d.error) || err.message || 'Could not load packages');
-      setPlans([]);
-    }
-  };
+ const handleSubmit=async e=>{
+  e.preventDefault();setError('');
+  if(!selectedPlan)return setError('Select an ePIN product');
+  const qty=Math.max(1,Math.floor(Number(quantity)||1));
+  if(!phone.trim())return setError('Enter a phone number');
+  setLoading(true);setProcessing(true);
+  await new Promise(r=>setTimeout(r,PROCESSING_DURATION_MS));
+  try{
+   const {data:d,error:e2}=await supabase.functions.invoke('epin',{body:{action:'purchase',product:String(selectedPlan.id),quantity:qty,phone:phone.trim(),pin:pin||null,biometricToken:biometricToken||null}});
+   if(e2)throw new Error(d?.error||e2.message);
+   if(d?.error)throw new Error(d.error);
+   if(!d?.transaction_id)throw new Error('No transaction reference was returned. Check your transactions before retrying.');
+   setSuccess({id:d.transaction_id,amount:d.amount,status:d.status,recipient:phone,metadata:{product:d.product||selectedPlan.name,pins:d.pins}});
+  }catch(e){setError(e.message||'Purchase failed');}
+  finally{setLoading(false);setProcessing(false);setBiometricToken('');}
+ };
 
-  useEffect(() => { loadPlans(); }, []);
+ if(success)return <PurchaseSuccess title="ePIN purchase received!" subtitle={`${success.metadata.product} was requested for ${success.recipient}. Status: ${success.status}.${success.metadata.pins?` PIN: ${JSON.stringify(success.metadata.pins)}`:''}`} transaction={{...success,transaction_id:success.id,transactionId:success.id}} onReset={()=>{setSuccess(null);setSelectedPlan(null);}}/>;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    if (!selectedPlan) return setError('Select an ePIN package');
-    setLoading(true); setProcessing(true);
-    // Branded pre-provider preparation window. No provider request is made during this animation.
-    await new Promise(resolve => setTimeout(resolve, PROCESSING_DURATION_MS));
-    try {
-      const res = await base44.functions.invoke('purchaseVtu', {
-        action: 'epin', planId: selectedPlan.id,
-        promoCode: promo ? promo.code : null,
-        pin: pin || null, biometricToken: biometricToken || null
-      });
-      const d = res.data || res;
-      if (d.wallet) setWalletLocal(d.wallet);
-      setSuccess(d.transaction);
-    } catch (err) {
-      const d = err.response && err.response.data;
-      setError((d && (d.error || d.message)) || err.message || 'Purchase failed');
-      if (d && d.wallet) setWalletLocal(d.wallet);
-    } finally {
-      setProcessing(false); setLoading(false); setBiometricToken('');
-    }
-  };
-
-  if (success) {
-    const epin = (success.metadata && success.metadata.epin) || null;
-    return (
-      <PurchaseSuccess
-        title="ePIN delivered!"
-        subtitle="Your recharge pin details are below and saved to this transaction."
-        transaction={success}
-        onReset={() => { setSuccess(null); setSelectedPlan(null); }}
-      >
-        {epin && (
-          <div className="mt-5 rounded-2xl border border-border bg-card p-5 text-left">
-            <div className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-2">Your ePIN details</div>
-            {Object.entries(epin).map(([k, v]) => (
-              <div key={k} className="flex items-center justify-between gap-3 py-1 text-sm">
-                <span className="text-muted-foreground capitalize">{String(k).replace(/_/g, ' ')}</span>
-                <span className="font-mono font-bold">{String(v)}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </PurchaseSuccess>
-    );
-  }
-
-  const networkPlans = (plans || []).filter(p => p.network === network);
-
-  return (
-    <div className="max-w-lg space-y-6">
-      <TransactionProcessingOverlay visible={processing} />
-      <div>
-        <h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5"><Ticket className="w-6 h-6 text-primary" /> ePIN / Recharge</h1>
-        <p className="text-sm text-muted-foreground mt-1">Digital recharge pins for MTN, Glo, Airtel & 9mobile — delivered instantly.</p>
-      </div>
-
-      <div className="rounded-3xl border border-border bg-card p-6 space-y-5">
-        <div>
-          <Label className="mb-2.5 block">Network</Label>
-          <div className="grid grid-cols-4 gap-2">
-            {NETWORKS.map(n => (
-              <button key={n} type="button" onClick={() => { setNetwork(n); setSelectedPlan(null); }}
-                className={'flex flex-col items-center gap-1.5 rounded-xl border-2 p-3 text-xs font-bold transition-all ' + (network === n ? 'border-primary bg-primary/5 text-primary' : 'border-border text-muted-foreground hover:border-primary/40')}>
-                <span className={'w-8 h-8 rounded-full flex items-center justify-center text-white text-[10px] ' + (NETWORK_COLORS[n] || 'bg-primary')}>{n[0]}</span>
-                {n === '9MOBILE' ? '9mobile' : n}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between mb-2.5">
-            <Label>Select Package</Label>
-            <button onClick={loadPlans} className="text-xs font-semibold text-primary inline-flex items-center gap-1"><RefreshCw className="w-3 h-3" /> Refresh</button>
-          </div>
-          {plans === null && <div className="py-8 text-center text-sm text-muted-foreground flex items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading packages…</div>}
-          {plansError && <div className="py-6 text-center text-sm text-destructive">{plansError}</div>}
-          {plans && networkPlans.length === 0 && !plansError && (
-            <div className="py-6 text-center text-sm text-muted-foreground">No ePIN packages available for this network right now.</div>
-          )}
-          <div className="max-h-64 overflow-y-auto scrollbar-thin space-y-2 pr-1">
-            {networkPlans.map(p => (
-              <button key={p.id} type="button" onClick={() => setSelectedPlan(p)}
-                className={'w-full flex items-center justify-between rounded-xl border-2 p-4 text-left transition-all ' + (selectedPlan && selectedPlan.id === p.id ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40')}>
-                <div className="text-sm font-bold">{p.name}</div>
-                <div className="text-sm font-extrabold text-primary">{formatNairaShort(p.customerPrice)}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <PurchaseFormFooter
-            serviceSlug="epin"
-            providerCost={selectedPlan ? selectedPlan.providerCost : 0}
-            promo={promo} setPromo={setPromo}
-            pin={pin} setPin={setPin}
-            biometricToken={biometricToken} setBiometricToken={setBiometricToken}
-            error={error}
-            submitLabel={selectedPlan ? `Buy — ${formatNairaShort(selectedPlan.customerPrice)}` : 'Select a package'}
-            disabled={!selectedPlan}
-            loading={loading}
-          />
-        </form>
-      </div>
-    </div>
-  );
-}
+ return <div className="max-w-lg space-y-6">
+  <TransactionProcessingOverlay visible={processing}/>
+  <div><h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5"><Ticket className="w-6 h-6 text-primary"/> ePIN & Result Checker</h1><p className="text-sm text-muted-foreground mt-1">Purchase examination pins and result-checking products.</p></div>
+  <div className="rounded-3xl border border-border bg-card p-6 space-y-5">
+   <div><div className="flex items-center justify-between mb-2.5"><Label>Select Product</Label><button type="button" onClick={loadProducts} className="text-xs font-semibold text-primary flex items-center gap-1"><RefreshCw className="w-3 h-3"/> Refresh</button></div>{products===null&&<div className="py-8 text-center text-sm text-muted-foreground"><Loader2 className="inline w-4 h-4 animate-spin"/> Loading products…</div>}{errorLoad&&<p className="py-4 text-sm text-destructive">{errorLoad}</p>}<div className="max-h-64 overflow-y-auto space-y-2">{(products||[]).map(p=><button key={p.id} type="button" onClick={()=>setSelectedPlan(p)} className={'w-full flex justify-between rounded-xl border-2 p-4 text-left '+(selectedPlan?.id===p.id?'border-primary bg-primary/5':'border-border')}><span className="text-sm font-bold">{p.name}</span><span className="text-sm font-extrabold text-primary">{formatNairaShort(p.customerPrice)}</span></button>)}</div></div>
+   <div className="space-y-2"><Label htmlFor="epin-phone">Phone Number</Label><input id="epin-phone" value={phone} onChange={e=>setPhone(e.target.value.replace(/\s/g,'').slice(0,20))} placeholder="08012345678" className="h-12 w-full rounded-md border border-input bg-background px-3 text-base"/></div>
+   <div className="space-y-2"><Label htmlFor="epin-quantity">Quantity</Label><input id="epin-quantity" inputMode="numeric" value={quantity} onChange={e=>setQuantity(e.target.value.replace(/\D/g,'').slice(0,3))} className="h-12 w-full rounded-md border border-input bg-background px-3 text-base"/></div>
+   <form onSubmit={handleSubmit}><PurchaseFormFooter serviceSlug="epin" providerCost={(selectedPlan?.providerCost||0)*(Number(quantity)||1)} promo={promo} setPromo={setPromo} pin={pin} setPin={setPin} biometricToken={biometricToken} setBiometricToken={setBiometricToken} error={error} submitLabel={selectedPlan?`Purchase ${selectedPlan.name}`:'Select a product'} disabled={!selectedPlan||!phone.trim()||Number(quantity)<1} loading={loading}/></form>
+  </div>
+ </div>;
+          }

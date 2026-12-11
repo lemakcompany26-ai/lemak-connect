@@ -1,86 +1,95 @@
-import { base44 } from '@/api/base44Client';
 
-// Browser-side WebAuthn helpers. All cryptographic verification happens
-// server-side (manageBiometric); these only encode/relay authenticator data.
+import { supabase } from "@/api/supabaseClient";
 
 export function biometricSupported() {
-  return typeof window !== 'undefined' && !!window.PublicKeyCredential;
+  return typeof window !== "undefined" &&
+    !!window.PublicKeyCredential && !!navigator.credentials;
 }
 
 export async function platformAuthenticatorAvailable() {
   if (!biometricSupported()) return false;
   try {
-    return await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-  } catch (e) {
+    return await PublicKeyCredential
+      .isUserVerifyingPlatformAuthenticatorAvailable();
+  } catch {
     return false;
   }
 }
 
-function base64urlToUint8Array(base64url) {
-  const base64 = String(base64url).replace(/-/g, '+').replace(/_/g, '/');
-  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-  const raw = atob(padded);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
+function decode(value) {
+  const raw = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
 }
 
-function bufferToBase64url(buffer) {
-  const bytes = new Uint8Array(buffer);
-  let str = '';
-  for (let i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
-  return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+function encode(value) {
+  return btoa(String.fromCharCode(...new Uint8Array(value)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// Register this device's fingerprint / Face ID. Returns a JSON-serializable
-// credential the server verifies before storing anything.
+async function invoke(action, extra = {}) {
+  const { data, error } = await supabase.functions.invoke("manage-biometric", {
+    body: { action, ...extra }
+  });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
 export async function createPlatformCredential(options) {
-  const publicKey = {
-    ...options,
-    challenge: base64urlToUint8Array(options.challenge),
-    user: { ...options.user, id: base64urlToUint8Array(options.user.id) },
-    excludeCredentials: (options.excludeCredentials || []).map(c => ({ ...c, id: base64urlToUint8Array(c.id) }))
-  };
-  const credential = await navigator.credentials.create({ publicKey });
+  const credential = await navigator.credentials.create({
+    publicKey: {
+      ...options,
+      challenge: decode(options.challenge),
+      user: { ...options.user, id: decode(options.user.id) },
+      excludeCredentials: (options.excludeCredentials || [])
+        .map(c => ({ ...c, id: decode(c.id) }))
+    }
+  });
+
+  if (!credential) throw new Error("Biometric registration cancelled.");
+
   return {
     id: credential.id,
-    rawId: credential.id,
+    rawId: encode(credential.rawId),
     type: credential.type,
     response: {
-      clientDataJSON: bufferToBase64url(credential.response.clientDataJSON),
-      attestationObject: bufferToBase64url(credential.response.attestationObject)
+      clientDataJSON: encode(credential.response.clientDataJSON),
+      attestationObject: encode(credential.response.attestationObject)
     }
   };
 }
 
-// Run the full unlock ceremony and return a short-lived, one-time server
-// approval token that purchases accept instead of the transaction PIN.
 export async function requestBiometricApproval() {
-  const beginRes = await base44.functions.invoke('manageBiometric', { action: 'assert_begin' });
-  const begin = beginRes.data || beginRes;
-  if (!begin.options) throw new Error(begin.error || 'Could not start biometric unlock');
+  const begin = await invoke("assert_begin");
+  if (!begin.options) throw new Error("Could not start biometric unlock.");
 
-  const publicKey = {
-    challenge: base64urlToUint8Array(begin.options.challenge),
-    rpId: begin.options.rpId,
-    userVerification: begin.options.userVerification || 'required',
-    allowCredentials: (begin.options.allowCredentials || []).map(c => ({ ...c, id: base64urlToUint8Array(c.id) }))
-  };
-  const assertion = await navigator.credentials.get({ publicKey });
-  const credential = {
-    id: assertion.id,
-    rawId: assertion.id,
-    type: assertion.type,
-    response: {
-      clientDataJSON: bufferToBase64url(assertion.response.clientDataJSON),
-      authenticatorData: bufferToBase64url(assertion.response.authenticatorData),
-      signature: bufferToBase64url(assertion.response.signature),
-      userHandle: assertion.response.userHandle ? bufferToBase64url(assertion.response.userHandle) : null
+  const options = begin.options;
+  const assertion = await navigator.credentials.get({
+    publicKey: {
+      ...options,
+      challenge: decode(options.challenge),
+      allowCredentials: (options.allowCredentials || [])
+        .map(c => ({ ...c, id: decode(c.id) }))
     }
-  };
+  });
 
-  const completeRes = await base44.functions.invoke('manageBiometric', { action: 'assert_complete', credential });
-  const complete = completeRes.data || completeRes;
-  if (!complete.approvalToken) throw new Error(complete.error || 'Unlock failed');
-  return complete.approvalToken;
+  if (!assertion) throw new Error("Biometric verification cancelled.");
+
+  const result = await invoke("assert_complete", {
+    credential: {
+      id: assertion.id,
+      rawId: encode(assertion.rawId),
+      type: assertion.type,
+      response: {
+        clientDataJSON: encode(assertion.response.clientDataJSON),
+        authenticatorData: encode(assertion.response.authenticatorData),
+        signature: encode(assertion.response.signature),
+        userHandle: assertion.response.userHandle
+          ? encode(assertion.response.userHandle) : null
+      }
+    }
+  });
+
+  if (!result.approvalToken) throw new Error("Biometric verification failed.");
+  return result.approvalToken;
 }

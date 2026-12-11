@@ -1,137 +1,92 @@
-import React, { useState } from "react";
-import { Link } from "react-router-dom";
-import { base44 } from "@/api/base44Client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { LogIn, Mail, Lock, Loader2 } from "lucide-react";
-import AuthLayout from "@/components/AuthLayout";
-import GoogleIcon from "@/components/GoogleIcon";
-import { safeReturnTo } from "@/lib/authReturnTo";
+import React,{useState} from "react";
+import {Link,useNavigate,useSearchParams} from "react-router-dom";
+import {supabase} from "@/api/supabaseClient";
 
-export default function Login() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  // Post-login destination (e.g. the MCP OAuth consent page sends users here
-  // with returnTo so the grant flow can resume). Same-origin paths only.
-  const returnTo = safeReturnTo();
+export default function Login(){
+  const navigate=useNavigate();
+  const [params]=useSearchParams();
+  const [email,setEmail]=useState("");
+  const [password,setPassword]=useState("");
+  const [loading,setLoading]=useState(false);
+  const [googleLoading,setGoogleLoading]=useState(false);
+  const [error,setError]=useState("");
 
-  const handleSubmit = async (e) => {
+  const destination=()=>{
+    const path=params.get("returnTo")||"/dashboard";
+    return path.startsWith("/")&&!path.startsWith("//")?path:"/dashboard";
+  };
+
+  const login=async e=>{
     e.preventDefault();
     setError("");
+    if(!email.trim()||!password)return setError("Enter your email and password.");
     setLoading(true);
-    try {
-      await base44.auth.loginViaEmailPassword(email, password);
-      window.location.href = returnTo;
-    } catch (err) {
-      setError(err.message || "Invalid email or password");
-    } finally {
+    try{
+      const {error}=await supabase.auth.signInWithPassword({
+        email:email.trim(),password
+      });
+      if(error)throw error;
+      navigate(destination(),{replace:true});
+    }catch(err){
+      setError(err.message||"Login failed. Please try again.");
+    }finally{
       setLoading(false);
     }
   };
 
-  const handleGoogle = () => {
-    base44.auth.loginWithProvider("google", returnTo);
+  const googleLogin=async()=>{
+    setError("");
+    setGoogleLoading(true);
+    try{
+      const {error}=await supabase.auth.signInWithOAuth({
+        provider:"google",
+        options:{redirectTo:window.location.origin+destination()}
+      });
+      if(error)throw error;
+    }catch(err){
+      setError(err.message||"Google sign-in failed.");
+      setGoogleLoading(false);
+    }
   };
 
-  return (
-    <AuthLayout
-      icon={LogIn}
-      title="Welcome back"
-      subtitle="Log in to your account"
-      footer={
-        <>
-          Don't have an account?{" "}
-          <Link
-            to={"/register" + (returnTo !== "/app" ? "?returnTo=" + encodeURIComponent(returnTo) : "")}
-            className="text-primary font-medium hover:underline"
-          >
-            Create one
-          </Link>
-        </>
-      }
-    >
-      <Button
-        variant="outline"
-        className="w-full h-12 text-sm font-medium mb-6"
-        onClick={handleGoogle}
-      >
-        <GoogleIcon className="w-5 h-5 mr-2" />
-        Continue with Google
-      </Button>
-
-      <div className="relative mb-6">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-border" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-card px-3 text-muted-foreground">or</span>
-        </div>
+  return <main className="min-h-screen bg-[#07152e] text-white flex items-center justify-center p-5">
+    <section className="w-full max-w-md rounded-2xl border border-blue-900 bg-[#0d2040] p-7 shadow-2xl">
+      <div className="text-center mb-7">
+        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-2xl font-black">M</div>
+        <h1 className="text-3xl font-bold">MoscoPay</h1>
+        <p className="mt-2 text-sm text-blue-200">Sign in to your account</p>
       </div>
 
-      {error && (
-        <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
-          {error}
-        </div>
-      )}
+      {error&&<div role="alert" className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">{error}</div>}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="email">Email</Label>
-          <div className="relative">
-            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              autoFocus
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="pl-10 h-12"
-              required
-            />
-          </div>
+      <form onSubmit={login} className="space-y-4">
+        <div>
+          <label className="mb-2 block text-sm text-blue-100">Email address</label>
+          <input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" className="w-full rounded-lg border border-blue-800 bg-[#07152e] p-3 text-white outline-none focus:border-blue-400"/>
         </div>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="password">Password</Label>
-            <Link to="/forgot-password" className="text-xs text-primary hover:underline">
-              Forgot password?
-            </Link>
-          </div>
-          <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
-            <Input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="pl-10 h-12"
-              required
-            />
-          </div>
+        <div>
+          <label className="mb-2 block text-sm text-blue-100">Password</label>
+          <input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Enter your password" className="w-full rounded-lg border border-blue-800 bg-[#07152e] p-3 text-white outline-none focus:border-blue-400"/>
         </div>
-        <Button type="submit" className="w-full h-12 font-medium" disabled={loading}>
-          {loading ? (
-            <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              Logging in...
-            </>
-          ) : (
-            "Log in"
-          )}
-        </Button>
+        <div className="text-right">
+          <Link to="/forgot-password" className="text-sm text-blue-300 hover:text-white">Forgot password?</Link>
+        </div>
+        <button type="submit" disabled={loading} className="w-full rounded-lg bg-blue-600 p-3 font-semibold hover:bg-blue-500 disabled:opacity-60">
+          {loading?"Signing in...":"Sign in"}
+        </button>
       </form>
-      <p className="mt-6 text-center text-xs text-muted-foreground">
-        By continuing you agree to our{" "}
-        <Link to="/terms" className="text-primary hover:underline">Terms of Service</Link> and{" "}
-        <Link to="/privacy" className="text-primary hover:underline">Privacy Policy</Link>.
+
+      <div className="my-5 flex items-center gap-3 text-xs text-blue-300">
+        <span className="h-px flex-1 bg-blue-800"/><span>OR</span><span className="h-px flex-1 bg-blue-800"/>
+      </div>
+
+      <button type="button" onClick={googleLogin} disabled={googleLoading} className="w-full rounded-lg border border-blue-700 bg-[#10294f] p-3 font-medium hover:bg-[#173762] disabled:opacity-60">
+        {googleLoading?"Connecting...":"Continue with Google"}
+      </button>
+
+      <p className="mt-6 text-center text-sm text-blue-200">
+        Don't have an account? <Link to="/register" className="font-semibold text-blue-300 hover:text-white">Create account</Link>
       </p>
-    </AuthLayout>
-  );
+    </section>
+  </main>;
 }

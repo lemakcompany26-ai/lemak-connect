@@ -1,50 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
-import ProfitSummary from '@/components/admin/profit/ProfitSummary';
-import ProfitCalculatorForm from '@/components/admin/profit/ProfitCalculatorForm';
-import RealTransactionProfit from '@/components/admin/profit/RealTransactionProfit';
 
-// Admin-only profit calculator & analytics. Access is enforced server-side:
-// the backend rejects anyone who is not admin / super_admin.
-export default function AdminProfitCalculator() {
-  const [summary, setSummary] = useState(null);
-  const [rules, setRules] = useState([]);
-  const [txs, setTxs] = useState(null);
+import {useCallback,useEffect,useState} from "react";
+import {Loader2} from "lucide-react";
+import {supabase} from "@/api/supabaseClient";
+import ProfitSummary from "@/components/admin/profit/ProfitSummary";
+import ProfitCalculatorForm from "@/components/admin/profit/ProfitCalculatorForm";
+import RealTransactionProfit from "@/components/admin/profit/RealTransactionProfit";
 
-  const loadSummary = useCallback(() => {
-    setSummary(prev => prev === null ? null : prev); // keep stale while refreshing
-    base44.functions.invoke('adminProfit', { action: 'summary' })
-      .then(res => setSummary((res.data || res).summary || null))
-      .catch(() => setSummary(null));
-  }, []);
-
-  useEffect(() => {
-    loadSummary();
-    base44.functions.invoke('adminProfit', { action: 'rules' })
-      .then(res => setRules((res.data || res).rules || []))
-      .catch(() => setRules([]));
-    base44.functions.invoke('adminProfit', { action: 'transactions' })
-      .then(res => setTxs((res.data || res).transactions || []))
-      .catch(() => setTxs([]));
-  }, [loadSummary]);
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-heading text-2xl font-extrabold">Profit Calculator & Analytics</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Simulate margins with live pricing rules, and track real profit from completed transactions. Admin and super admin only.
-        </p>
-      </div>
-
-      <ProfitSummary summary={summary} loading={summary === null} onRefresh={loadSummary} />
-      <ProfitCalculatorForm rules={rules} />
-      {txs === null ? (
-        <div className="py-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-primary" /></div>
-      ) : (
-        <RealTransactionProfit transactions={txs} />
-      )}
-    </div>
-  );
+export default function AdminProfitCalculator(){
+ const [summary,setSummary]=useState(null),[rules,setRules]=useState([]),[txs,setTxs]=useState(null),[error,setError]=useState("");
+ const invoke=async action=>{const {data,error}=await supabase.functions.invoke("admin-profit",{body:{action}});if(error)throw error;if(data?.ok===false)throw Error(data.error||"Admin profit request failed");return data};
+ const loadSummary=useCallback(async()=>{try{const d=await invoke("summary");setSummary(d.summary||null);setError("")}catch(e){setError(e.message)}},[]);
+ useEffect(()=>{loadSummary();invoke("rules").then(d=>setRules(d.rules||[])).catch(e=>setError(e.message));invoke("transactions").then(d=>setTxs(d.transactions||[])).catch(e=>{setTxs([]);setError(e.message)})},[loadSummary]);
+ return <div className="space-y-6">
+  <div><h1 className="text-2xl font-extrabold">Profit Calculator & Analytics</h1><p className="text-sm text-muted-foreground mt-1">Pricing rules and real transaction profit from Supabase.</p></div>
+  {error&&<p className="p-3 rounded-xl bg-red-50 text-red-700 text-sm">{error}</p>}
+  <ProfitSummary summary={summary} loading={summary===null} onRefresh={loadSummary}/>
+  <ProfitCalculatorForm rules={rules}/>
+  {txs===null?<div className="py-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin"/></div>:<RealTransactionProfit transactions={txs}/>}
+ </div>;
 }

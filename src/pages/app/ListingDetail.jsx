@@ -149,4 +149,4 @@ export default function ListingDetail() {
       <PurchaseDialog listing={listing} busy={busy} onClose={() => setBuying(false)} onConfirm={purchase} />
     </div>
   );
-}
+              }

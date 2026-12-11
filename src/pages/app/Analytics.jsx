@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BarChart3, TrendingUp, CheckCircle2, Clock, ReceiptText } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { supabase } from '@/api/supabaseClient';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatNaira } from '@/lib/format';
 
@@ -8,18 +8,41 @@ export default function Analytics() {
   const [transactions, setTransactions] = useState(null);
 
   useEffect(() => {
-    base44.entities.Transaction.list('-created_date', 200).then(setTransactions).catch(() => setTransactions([]));
+    const load = async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) {
+        setTransactions([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('id,type,service,service_type,amount,status,created_at')
+        .eq('user_id', auth.user.id)
+        .order('created_at', { ascending: false })
+        .limit(200);
+
+      setTransactions(error ? [] : data || []);
+    };
+
+    load();
   }, []);
 
   if (!transactions) return <div className="py-16 text-center text-sm text-muted-foreground">Loading your analytics…</div>;
 
-  const successful = transactions.filter(t => t.status === 'successful');
+  const successful = transactions.filter(t => ['successful', 'completed'].includes(t.status));
   const pending = transactions.filter(t => ['pending', 'processing'].includes(t.status));
   const totalSpend = successful.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   const byType = {};
+
   for (const t of successful) {
-    byType[t.type] = { count: (byType[t.type] ? byType[t.type].count : 0) + 1, spend: (byType[t.type] ? byType[t.type].spend : 0) + (Number(t.amount) || 0) };
+    const type = t.service || t.service_type || t.type || 'other';
+    byType[type] = {
+      count: (byType[type]?.count || 0) + 1,
+      spend: (byType[type]?.spend || 0) + (Number(t.amount) || 0)
+    };
   }
+
   const typeRows = Object.entries(byType).sort((a, b) => b[1].spend - a[1].spend);
   const maxSpend = typeRows.length ? Math.max(...typeRows.map(([, v]) => v.spend)) : 0;
 
@@ -34,7 +57,7 @@ export default function Analytics() {
     <div className="space-y-6">
       <div>
         <h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5"><BarChart3 className="w-6 h-6 text-primary" /> Analytics</h1>
-        <p className="text-sm text-muted-foreground mt-1">Your real order activity on Lemak Connect.</p>
+        <p className="text-sm text-muted-foreground mt-1">Your real order activity on MoscoPay.</p>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

@@ -1,89 +1,87 @@
-import React,{createContext,useContext,useState,useEffect,useCallback} from "react";
-import {supabase} from "@/api/supabaseClient";
 
-export const AuthContext=createContext(null);
+import React, {
+  createContext, useContext, useState, useEffect, useCallback
+} from "react";
+import { supabase } from "@/api/supabaseClient";
 
-export function AuthProvider({children}){
-  const [user,setUser]=useState(null);
-  const [isLoadingAuth,setIsLoadingAuth]=useState(true);
-  const [authError,setAuthError]=useState(null);
+export const AuthContext = createContext(null);
 
-  const checkUserAuth=useCallback(async()=>{
-    try{
-      const {data,error}=await supabase.auth.getUser();
-      if(error)throw error;
-      setUser(data.user||null);
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
+  const [authError, setAuthError] = useState(null);
+
+  const checkUserAuth = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      if (error) throw error;
+      setUser(data.user || null);
       setAuthError(null);
-      return data.user||null;
-    }catch(err){
+      return data.user || null;
+    } catch (error) {
       setUser(null);
-      setAuthError(err.message||"Authentication check failed.");
+      setAuthError(error.message);
       return null;
-    }finally{
+    } finally {
       setIsLoadingAuth(false);
     }
-  },[]);
+  }, []);
 
-  const checkAppState=useCallback(async()=>{
-    return true;
-  },[]);
-
-  const logout=useCallback(async()=>{
-    const {error}=await supabase.auth.signOut();
-    if(error)throw error;
+  const logout = useCallback(async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
     setUser(null);
     window.location.assign("/login");
-  },[]);
+  }, []);
 
-  const navigateToLogin=useCallback(()=>{
-    window.location.assign("/login");
-  },[]);
+  useEffect(() => {
+    let active = true;
 
-  useEffect(()=>{
-    let active=true;
-
-    supabase.auth.getSession().then(({data,error})=>{
-      if(!active)return;
-      if(error)setAuthError(error.message);
-      setUser(data.session?.user||null);
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) setAuthError(error.message);
+      setUser(data.session?.user || null);
       setIsLoadingAuth(false);
     });
 
-    const {data:{subscription}}=supabase.auth.onAuthStateChange(
-      (_event,session)=>{
-        if(!active)return;
-        setUser(session?.user||null);
+    const { data: { subscription } } =
+      supabase.auth.onAuthStateChange((_event, session) => {
+        if (!active) return;
+        setUser(session?.user || null);
         setIsLoadingAuth(false);
-      }
-    );
+      });
 
-    return()=>{
-      active=false;
+    return () => {
+      active = false;
       subscription.unsubscribe();
     };
-  },[]);
+  }, []);
 
-  const value={
+  const value = {
     user,
-    isAuthenticated:!!user,
+    isAuthenticated: !!user,
     isLoadingAuth,
-    isLoading:isLoadingAuth,
-    isLoadingPublicSettings:false,
+    isLoading: isLoadingAuth,
     authError,
-    authChecked:!isLoadingAuth,
-    appPublicSettings:null,
+    authChecked: !isLoadingAuth,
+    isLoadingPublicSettings: false,
+    appPublicSettings: null,
     logout,
     checkUserAuth,
-    checkAppState,
-    navigateToLogin
+    checkAppState: async () => true,
+    navigateToLogin: () => window.location.assign("/login")
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
-export function useAuth(){
-  const context=useContext(AuthContext);
-  if(!context)throw new Error("useAuth must be used inside AuthProvider");
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used inside AuthProvider");
   return context;
 }
 

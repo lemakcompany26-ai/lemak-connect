@@ -1,20 +1,21 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, AtSign, Phone, Loader2, Zap } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { supabase } from '@/api/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import Logo from '@/components/Logo';
 import SignupPromoInput from '@/components/app/SignupPromoInput';
 
-// Shown when an authenticated user has no profile yet (e.g. Google sign-up).
-// Creates profile + wallet + notification preferences via the backend.
 export default function CompleteProfile() {
   const navigate = useNavigate();
-  // Prefill from a registration whose profile setup failed, so nothing is retyped.
   const [pending] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('lemak_pending_onboarding') || '{}'); } catch (e) { return {}; }
+    try {
+      return JSON.parse(localStorage.getItem('moscopay_pending_onboarding') || '{}');
+    } catch {
+      return {};
+    }
   });
   const [fullName, setFullName] = useState(pending.fullName || '');
   const [username, setUsername] = useState(pending.username || '');
@@ -26,20 +27,37 @@ export default function CompleteProfile() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
     if (!fullName.trim() || !username.trim() || !phone.trim()) {
       setError('Please fill in your full name, username and phone number');
       return;
     }
+
     setLoading(true);
     try {
-      await base44.functions.invoke('onboardUser', {
-        fullName: fullName.trim(), username: username.trim().toLowerCase(),
-        phone: phone.trim(), promoCode: promoCode.trim(), referralCode: pending.referralCode || ''
-      });
-      localStorage.removeItem('lemak_pending_onboarding');
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('Please sign in again.');
+
+      const { error: profileLoadError } = await supabase.functions.invoke('get-my-profile');
+      if (profileLoadError) throw profileLoadError;
+
+      const { error: updateError } = await supabase
+        .from('app_profiles')
+        .update({
+          full_name: fullName.trim(),
+          username: username.trim().toLowerCase(),
+          phone: phone.trim(),
+          ...(promoCode.trim() ? { promo_code: promoCode.trim().toUpperCase() } : {})
+        })
+        .eq('user_id', authData.user.id);
+
+      if (updateError) throw updateError;
+
+      localStorage.removeItem('moscopay_pending_onboarding');
       navigate('/app', { replace: true });
     } catch (err) {
-      setError((err.response && err.response.data && err.response.data.error) || err.message || 'Could not complete your profile');
+      setError(err.message || 'Could not complete your profile');
       setLoading(false);
     }
   };
@@ -88,4 +106,4 @@ export default function CompleteProfile() {
       </div>
     </div>
   );
-}
+    }

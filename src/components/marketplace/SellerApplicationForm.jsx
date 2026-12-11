@@ -1,6 +1,7 @@
+
 import { useState } from 'react';
 import { Loader2, Send, Store, ExternalLink } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { supabase } from '@/api/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -29,10 +30,10 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
-    fullName: (profile && profile.fullName) || '',
-    username: (profile && profile.username) || '',
-    email: (profile && profile.email) || '',
-    phone: (profile && profile.phone) || '',
+    fullName: profile?.fullName || '',
+    username: profile?.username || '',
+    email: profile?.email || '',
+    phone: profile?.phone || '',
     accountType: '',
     category: '',
     serviceTitle: '',
@@ -53,28 +54,38 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
 
   const set = (key, value) => setForm(f => ({ ...f, [key]: value }));
 
-  const submit = async (e) => {
+  const submit = async e => {
     e.preventDefault();
     if (busy) return;
+
     setBusy(true);
     try {
-      const res = await base44.functions.invoke('submitSellerApplication', {
-        ...form,
-        price: Number(String(form.price).replace(/[^0-9.]/g, '')),
-        followersCount: form.followersCount === '' ? null : Number(form.followersCount)
+      const price = Number(String(form.price).replace(/[^0-9.]/g, ''));
+      if (!Number.isFinite(price) || price <= 0) {
+        throw new Error('Enter a valid service price.');
+      }
+
+      const { data, error } = await supabase.functions.invoke('submit-seller-application', {
+        body: {
+          ...form,
+          price,
+          followersCount: form.followersCount === '' ? null : Number(form.followersCount)
+        }
       });
-      const data = (res && res.data) || {};
+
+      if (error) throw error;
+      if (!data?.ok) throw new Error(data?.error || 'Application could not be submitted.');
+
       toast({
         title: 'Application submitted 🎉',
-        description: data.sheetSaved === false
-          ? `Saved with reference ${data.listingId}, but we could not reach your records sheet just now.`
-          : `Reference ${data.listingId}. Your details have been saved and your application is pending review.`
+        description: `Reference ${data.listingId}. Your application is saved in MoscoPay and is pending review.`
       });
+
       if (onSubmitted) onSubmitted();
     } catch (err) {
       toast({
         title: 'Submission failed',
-        description: (err.response && err.response.data && err.response.data.error) || err.message,
+        description: err?.message || 'Please try again.',
         variant: 'destructive'
       });
     } finally {
@@ -88,9 +99,9 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
         <div className="mx-auto w-12 h-12 rounded-2xl bg-mk-blue/15 flex items-center justify-center">
           <Store className="w-6 h-6 text-mk-blue" />
         </div>
-        <h3 className="font-heading font-extrabold text-white text-lg">Sell your digital service on Lemak Connect</h3>
+        <h3 className="font-heading font-extrabold text-white text-lg">Sell your digital service on MoscoPay</h3>
         <p className="text-xs text-slate-400">
-          Apply below — your details are saved automatically to our records. Every submission is reviewed by our team, and only approved listings become publicly available.
+          Apply below — your details are saved automatically. Every submission is reviewed before listings become publicly available.
         </p>
       </div>
 
@@ -111,9 +122,7 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
           <Select value={form.accountType} onValueChange={v => set('accountType', v)}>
             <SelectTrigger className={inputCls}><SelectValue placeholder="Select account type" /></SelectTrigger>
             <SelectContent className="bg-mk-card border-mk-border">
-              {ACCOUNT_TYPES.map(t => (
-                <SelectItem key={t} value={t} className="text-white focus:bg-mk-blue focus:text-white">{t}</SelectItem>
-              ))}
+              {ACCOUNT_TYPES.map(t => <SelectItem key={t} value={t} className="text-white focus:bg-mk-blue focus:text-white">{t}</SelectItem>)}
             </SelectContent>
           </Select>
         </Field>
@@ -126,16 +135,18 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
         <Field label="Price (₦)" required>
           <Input type="number" min="0" step="any" className={inputCls} value={form.price} onChange={e => set('price', e.target.value)} placeholder="e.g. 5000" required />
         </Field>
+
         <div className="sm:col-span-2">
           <Field label="Service description" required>
             <Textarea className={textareaCls} value={form.description} onChange={e => set('description', e.target.value)} placeholder="What do you offer, what is included, and what do you need from the buyer?" required />
           </Field>
         </div>
+
         <div className="sm:col-span-2 rounded-xl border border-mk-border bg-mk-card2/50 p-4 space-y-4">
           <div>
             <p className="text-xs font-bold text-white">Selling a social media account or page? (optional)</p>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Complete this section for account listings. Metrics you enter are shown as seller-stated until our team reviews your evidence — never claim verification yourself.
+              Metrics you enter are seller-stated until our team reviews your evidence.
             </p>
           </div>
           <div className="grid sm:grid-cols-2 gap-4">
@@ -143,9 +154,7 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
               <Select value={form.platform} onValueChange={v => set('platform', v)}>
                 <SelectTrigger className={inputCls}><SelectValue placeholder="Select platform" /></SelectTrigger>
                 <SelectContent className="bg-mk-card border-mk-border">
-                  {DEFAULT_PLATFORMS.map(p => (
-                    <SelectItem key={p} value={p} className="text-white focus:bg-mk-blue focus:text-white">{p}</SelectItem>
-                  ))}
+                  {DEFAULT_PLATFORMS.map(p => <SelectItem key={p} value={p} className="text-white focus:bg-mk-blue focus:text-white">{p}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>
@@ -153,9 +162,7 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
               <Select value={form.accountKind} onValueChange={v => set('accountKind', v)}>
                 <SelectTrigger className={inputCls}><SelectValue placeholder="Page / Account / Channel / Profile" /></SelectTrigger>
                 <SelectContent className="bg-mk-card border-mk-border">
-                  {ACCOUNT_KINDS.map(k => (
-                    <SelectItem key={k} value={k} className="text-white focus:bg-mk-blue focus:text-white">{k}</SelectItem>
-                  ))}
+                  {ACCOUNT_KINDS.map(k => <SelectItem key={k} value={k} className="text-white focus:bg-mk-blue focus:text-white">{k}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>
@@ -174,11 +181,12 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
             <div className="sm:col-span-2 flex items-center gap-3 pt-1">
               <Switch id="monetised-switch" checked={form.monetised} onCheckedChange={v => set('monetised', v)} />
               <Label htmlFor="monetised-switch" className="text-xs text-slate-300 font-normal">
-                This account is monetised (a claim — Lemak Connect verifies it during review before it can show as verified)
+                This account is monetised (a claim — MoscoPay verifies it during review)
               </Label>
             </div>
           </div>
         </div>
+
         <Field label="Delivery time" required>
           <Input className={inputCls} value={form.deliveryTime} onChange={e => set('deliveryTime', e.target.value)} placeholder="e.g. 3 days" required />
         </Field>
@@ -195,6 +203,7 @@ export default function SellerApplicationForm({ profile, sellUrl, onSubmitted })
             <Input className={inputCls} value={form.verificationInfo} onChange={e => set('verificationInfo', e.target.value)} placeholder="Anything that helps us verify you" />
           </Field>
         </div>
+
         <div className="sm:col-span-2 flex flex-col gap-3 pt-1">
           <Button type="submit" disabled={busy} className="h-12 font-bold bg-mk-blue hover:bg-mk-blue/90 text-white">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

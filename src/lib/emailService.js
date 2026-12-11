@@ -50,7 +50,7 @@ export const sendOTP = (email, otp) => sendEmail({
 export const sendReceipt = (email, order) => sendEmail({
   to: email,
   type: 'transactional',
-  subject: `LEMAK Receipt #${order.id} - ₦${order.total}`,
+  subject: `MOSCO PAY Receipt #${order.id} - ₦${order.total}`,
   html: `<div style="font-family:sans-serif;max-width:500px;margin:auto;border:1px solid #ddd;border-radius:16px;padding:24px"><h2 style="color:#0a7a2f">Order Confirmed</h2><p>Order #${order.id}</p><p>Amount: ₦${order.total}</p><p>Thank you for shopping LEMAK CONNECT!</p></div>`
 })
 

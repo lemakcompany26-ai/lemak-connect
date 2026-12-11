@@ -1,17 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Building2, Copy, Landmark, Loader2, RefreshCw, Share2, ShieldCheck } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { supabase } from '@/api/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 
-// The customer's permanent dedicated bank account. Only real, server-issued
-// details are ever shown — never provider API names, references or internal
-// routing. If the account can't be created, nothing fake is displayed.
 export default function DedicatedAccountCard() {
   const { toast } = useToast();
-  // loading | needs_kyc | kyc_form | creating | ready | failed
   const [state, setState] = useState('loading');
   const [account, setAccount] = useState(null);
   const [bvn, setBvn] = useState('');
@@ -19,104 +15,153 @@ export default function DedicatedAccountCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const createAccount = async () => {
-    setState('creating');
-    setError('');
-    try {
-      const res = await base44.functions.invoke('koraAccount', { action: 'create' });
-      const d = res.data || res;
-      if (d.account) {
-        setAccount(d.account);
-        setState('ready');
-        toast({ title: 'Your dedicated account is ready' });
-      } else {
-        setState('needs_kyc');
-      }
-    } catch (e) {
-      setState('failed');
-    }
+  const callAccount = async actionData => {
+    const { data, error } = await supabase.functions.invoke('kora-account', {
+      body: actionData
+    });
+
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
+    return data;
   };
 
   const load = async () => {
     setState('loading');
+    setError('');
+
     try {
-      const res = await base44.functions.invoke('koraAccount', { action: 'status' });
-      const d = res.data || res;
-      if (d.account) {
-        setAccount(d.account);
+      const data = await callAccount({ action: 'status' });
+
+      if (data.account) {
+        setAccount(data.account);
         setState('ready');
-      } else if (d.kycComplete) {
-        // Automatic creation as soon as KYC info is available
-        createAccount();
       } else {
         setState('needs_kyc');
       }
-    } catch (e) {
+    } catch (err) {
+      setError(err.message);
       setState('failed');
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
+
+  const createAccount = async () => {
+    setState('creating');
+    setError('');
+
+    try {
+      const data = await callAccount({ action: 'create' });
+
+      if (!data.account) throw new Error('Account details were not returned.');
+
+      setAccount(data.account);
+      setState('ready');
+      toast({ title: 'Your dedicated account is ready' });
+    } catch (err) {
+      setError(err.message);
+      setState('failed');
+    }
+  };
 
   const saveKyc = async () => {
-    setError('');
     const cleanBvn = bvn.replace(/\D/g, '');
+    const cleanNin = nin.replace(/\D/g, '');
+
     if (!/^\d{11}$/.test(cleanBvn)) {
-      setError('Enter your valid 11-digit BVN');
+      setError('Enter your valid 11-digit BVN.');
       return;
     }
+
+    if (cleanNin && !/^\d{11}$/.test(cleanNin)) {
+      setError('NIN must contain 11 digits.');
+      return;
+    }
+
     setBusy(true);
+    setError('');
+
     try {
-      await base44.functions.invoke('koraAccount', { action: 'save_kyc', bvn: cleanBvn, nin: nin.replace(/\D/g, '') || null });
+      await callAccount({
+        action: 'save_kyc',
+        bvn: cleanBvn,
+        nin: cleanNin || null
+      });
+
       await createAccount();
-    } catch (e) {
-      const d = e.response && e.response.data;
-      setError((d && d.error) || 'Could not save your verification information. Please try again.');
+    } catch (err) {
+      setError(err.message);
       setState('needs_kyc');
     } finally {
       setBusy(false);
     }
   };
 
-  const copy = (text, label) => {
-    navigator.clipboard.writeText(text).then(() => {
-      toast({ title: label + ' copied' });
-    });
+  const copy = async (value, label) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast({ title: `${label} copied` });
+    } catch {
+      toast({
+        title: 'Copy failed',
+        description: 'Please copy the details manually.',
+        variant: 'destructive'
+      });
+    }
   };
 
   const share = async () => {
-    const text = `Bank: ${account.bankName}\nAccount Number: ${account.accountNumber}\nAccount Name: ${account.accountName}\n\nFund your Lemak Connect wallet by transferring to this account.`;
+    const details =
+      `Bank: ${account.bankName}\n` +
+      `Account Number: ${account.accountNumber}\n` +
+      `Account Name: ${account.accountName}\n\n` +
+      'Fund your MoscoPay wallet by transferring to this account.';
+
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Your Lemak Connect account details', text });
+        await navigator.share({ title: 'MoscoPay account details', text: details });
         return;
-      } catch (e) { /* cancelled — fall through to copy */ }
+      } catch {
+        // User cancelled sharing.
+      }
     }
-    copy(text, 'Account details');
+
+    await copy(details, 'Account details');
   };
 
   return (
     <div className="rounded-3xl border border-border bg-card p-6">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-heading font-bold text-sm flex items-center gap-2"><Landmark className="w-4 h-4 text-primary" /> Your Dedicated Account</h3>
+        <h3 className="font-heading font-bold text-sm flex items-center gap-2">
+          <Landmark className="w-4 h-4 text-primary" />
+          Your Dedicated Account
+        </h3>
+
         {state === 'ready' && (
-          <span className="text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">{account.status === 'active' ? 'Active' : 'Activating'}</span>
+          <span className="text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+            {account?.status === 'active' ? 'Active' : 'Activating'}
+          </span>
         )}
       </div>
 
       {state === 'loading' && (
         <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin" /> Loading your dedicated account…
+          <Loader2 className="w-4 h-4 animate-spin" />
+          Loading your dedicated account…
         </div>
       )}
 
       {state === 'needs_kyc' && (
         <div className="mt-4 space-y-4">
           <p className="text-sm text-muted-foreground">
-            Complete your verification information before creating your dedicated account. Transfers to it are credited to your wallet automatically.
+            Complete your verification information before creating your dedicated account.
           </p>
+
           <Button className="h-11 font-semibold" onClick={() => setState('kyc_form')}>
-            <ShieldCheck className="w-4 h-4 mr-2" /> Add verification info
+            <ShieldCheck className="w-4 h-4 mr-2" />
+            Add verification info
           </Button>
         </div>
       )}
@@ -124,33 +169,57 @@ export default function DedicatedAccountCard() {
       {state === 'kyc_form' && (
         <div className="mt-4 space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="bvn">BVN <span className="text-destructive">*</span></Label>
-            <Input id="bvn" inputMode="numeric" value={bvn} onChange={e => setBvn(e.target.value.replace(/\D/g, '').slice(0, 11))} placeholder="11-digit Bank Verification Number" className="h-12 tracking-wider" />
+            <Label htmlFor="bvn">BVN *</Label>
+            <Input
+              id="bvn"
+              inputMode="numeric"
+              value={bvn}
+              onChange={e => setBvn(e.target.value.replace(/\D/g, '').slice(0, 11))}
+              placeholder="11-digit BVN"
+              className="h-12 tracking-wider"
+            />
           </div>
+
           <div className="space-y-2">
-            <Label htmlFor="nin">NIN <span className="text-muted-foreground font-normal">(optional)</span></Label>
-            <Input id="nin" inputMode="numeric" value={nin} onChange={e => setNin(e.target.value.replace(/\D/g, '').slice(0, 11))} placeholder="11-digit National Identity Number" className="h-12 tracking-wider" />
+            <Label htmlFor="nin">NIN (optional)</Label>
+            <Input
+              id="nin"
+              inputMode="numeric"
+              value={nin}
+              onChange={e => setNin(e.target.value.replace(/\D/g, '').slice(0, 11))}
+              placeholder="11-digit NIN"
+              className="h-12 tracking-wider"
+            />
           </div>
+
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <Button className="w-full h-11 font-semibold" disabled={busy || bvn.replace(/\D/g, '').length !== 11} onClick={saveKyc}>
-            {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ShieldCheck className="w-4 h-4 mr-2" />}
+
+          <Button
+            className="w-full h-11 font-semibold"
+            disabled={busy || bvn.length !== 11}
+            onClick={saveKyc}
+          >
+            {busy
+              ? <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              : <ShieldCheck className="w-4 h-4 mr-2" />}
             Verify &amp; create my account
           </Button>
-          <p className="text-[11px] text-muted-foreground">Your BVN is stored securely and is used only to create your dedicated account.</p>
         </div>
       )}
 
       {state === 'creating' && (
         <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin" /> Creating your dedicated account…
+          <Loader2 className="w-4 h-4 animate-spin" />
+          Creating your dedicated account…
         </div>
       )}
 
       {state === 'failed' && (
-        <div className="mt-4 space-y-4">
-          <p className="text-sm text-muted-foreground">Dedicated account temporarily unavailable. Please try again.</p>
-          <Button variant="outline" className="h-11 font-semibold" onClick={load}>
-            <RefreshCw className="w-4 h-4 mr-2" /> Try again
+        <div className="mt-4 space-y-3">
+          <p className="text-sm text-destructive">{error || 'Dedicated account temporarily unavailable.'}</p>
+          <Button variant="outline" className="h-11" onClick={load}>
+            <RefreshCw className="w-4 h-4 mr-2" />
+            Try again
           </Button>
         </div>
       )}
@@ -159,31 +228,42 @@ export default function DedicatedAccountCard() {
         <div className="mt-4 space-y-4">
           <div className="rounded-2xl border border-border bg-muted/40 p-4 space-y-3">
             <div>
-              <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">Bank Name</div>
-              <div className="text-sm font-bold flex items-center gap-2"><Building2 className="w-4 h-4 text-primary" /> {account.bankName}</div>
+              <div className="text-[11px] uppercase font-semibold text-muted-foreground">Bank Name</div>
+              <div className="text-sm font-bold flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-primary" />
+                {account.bankName}
+              </div>
             </div>
+
             <div>
-              <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">Account Number</div>
-              <div className="text-lg font-extrabold font-mono tracking-wider">{account.accountNumber}</div>
+              <div className="text-[11px] uppercase font-semibold text-muted-foreground">Account Number</div>
+              <div className="text-lg font-extrabold font-mono tracking-wider">
+                {account.accountNumber}
+              </div>
             </div>
+
             <div>
-              <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">Account Name</div>
+              <div className="text-[11px] uppercase font-semibold text-muted-foreground">Account Name</div>
               <div className="text-sm font-bold">{account.accountName}</div>
             </div>
           </div>
+
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" className="h-10 text-xs font-semibold" onClick={() => copy(account.accountNumber, 'Account number')}>
+            <Button variant="outline" onClick={() => copy(account.accountNumber, 'Account number')}>
               <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy Number
             </Button>
-            <Button variant="outline" className="h-10 text-xs font-semibold" onClick={() => copy(account.accountName, 'Account name')}>
+            <Button variant="outline" onClick={() => copy(account.accountName, 'Account name')}>
               <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy Name
             </Button>
           </div>
-          <Button variant="outline" className="w-full h-10 text-xs font-semibold" onClick={share}>
-            <Share2 className="w-3.5 h-3.5 mr-1.5" /> Share Account Details
+
+          <Button variant="outline" className="w-full" onClick={share}>
+            <Share2 className="w-3.5 h-3.5 mr-1.5" />
+            Share Account Details
           </Button>
+
           <p className="text-[11px] text-muted-foreground text-center">
-            Transfers to this account are credited to your Lemak wallet automatically — use it anytime, it's permanently yours.
+            Transfers to this account are credited automatically when the payment provider confirms them.
           </p>
         </div>
       )}

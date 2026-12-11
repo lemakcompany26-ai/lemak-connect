@@ -1,4 +1,48 @@
-import { useEffect, useState } from 'react';
+import {useEffect,useState} from "react";
+import {Loader2} from "lucide-react";
+import {supabase} from "@/api/supabaseClient";
+import {Drawer,DrawerContent,DrawerHeader,DrawerTitle,DrawerDescription} from "@/components/ui/drawer";
+import {Input} from "@/components/ui/input";
+import {useToast} from "@/components/ui/use-toast";
+import ServiceList from "@/components/vnum/ServiceList";
+import RentDurationPicker from "@/components/vnum/RentDurationPicker";
+
+const flag=code=>String(code||"").replace(/./g,ch=>String.fromCodePoint(127397+ch.charCodeAt(0)));
+const RENT_POPULAR=["whatsapp","telegram","facebook","instagram","tiktok","google","amazon","openai"];
+
+export default function RentSheet({open,onOpen,service,rentServices,rentAreas,onDone}){
+ const {toast}=useToast();
+ const [svc,setSvc]=useState(""),[areaCode,setAreaCode]=useState(""),[months,setMonths]=useState(1),[autoRenew,setAutoRenew]=useState(false),[pin,setPin]=useState(""),[busy,setBusy]=useState(false);
+ useEffect(()=>{
+  if(!open)return;
+  setSvc(service||(rentServices||[])[0]||"");setAreaCode((rentAreas||[])[0]?.code||"");setMonths(1);setAutoRenew(false);setPin("");setBusy(false);
+ },[open,service,rentServices,rentAreas]);
+ const area=(rentAreas||[]).find(a=>a.code===areaCode)||null;
+ const durations=area?.durations||[];
+ const buy=async()=>{
+  if(!svc||!area||!pin){toast({title:"Complete the required fields",description:"Choose a service, country and enter your transaction PIN.",variant:"destructive"});return;}
+  setBusy(true);
+  try{
+   const {data,error}=await supabase.functions.invoke("virtual-numbers",{body:{action:"vn_order",service:svc,area:area.name||area.code,country:area.code,months,autoRenew,pin}});
+   if(error)throw error;
+   if(!data?.ok)throw new Error(data?.error||"Rental could not be completed");
+   toast({title:"Number rented",description:"Your rental is ready."});
+   onDone?.({id:data.rentalId,number:data.number,amount:data.amount,transactionId:data.transactionId});
+   setPin("");onOpen?.(false);
+  }catch(e){toast({title:"Rental failed",description:e.message||"Please try again.",variant:"destructive"});}
+  finally{setBusy(false);}
+ };
+ return <Drawer open={open} onOpenChange={onOpen}><DrawerContent className="bg-mk-bg border-mk-border max-h-[88vh] overflow-y-auto">
+  <DrawerHeader className="text-left"><DrawerTitle className="font-heading text-sm font-extrabold text-white">RENT A NUMBER</DrawerTitle><DrawerDescription className="text-[11px] text-slate-400">Choose a service, country and rental period.</DrawerDescription></DrawerHeader>
+  <div className="px-4 pb-5 space-y-4">
+   <div className="space-y-2"><div className="text-[11px] font-bold text-slate-400 uppercase">Service</div><ServiceList options={rentServices||[]} value={svc} onChange={setSvc} popular={RENT_POPULAR} placeholder="Search services"/></div>
+   {(rentAreas||[]).length>0&&<div className="space-y-2"><div className="text-[11px] font-bold text-slate-400 uppercase">Country</div><div className="flex gap-1.5 flex-wrap">{rentAreas.map(a=><button key={a.code} type="button" onClick={()=>setAreaCode(a.code)} className={"rounded-full border px-3 py-1 text-[11px] font-bold "+(areaCode===a.code?"border-mk-blue bg-mk-blue text-white":"border-mk-border bg-mk-card2 text-slate-300")}>{flag(a.code)} {a.name}</button>)}</div></div>}
+   {durations.length>0?<RentDurationPicker durations={durations} months={months} onMonths={setMonths} autoRenew={autoRenew} onAutoRenew={setAutoRenew} busy={busy} onRent={buy}/>:<p className="text-xs text-slate-500">Rentals are not available for this country.</p>}
+   <Input type="password" inputMode="numeric" maxLength={8} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,""))} placeholder="Enter transaction PIN" className="bg-mk-card2 border-mk-border text-white"/>
+   {busy&&<div className="flex items-center gap-2 text-xs text-slate-400"><Loader2 className="w-4 h-4 animate-spin"/>Processing securely…</div>}
+  </div>
+ </DrawerContent></Drawer>;
+}import { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from '@/components/ui/drawer';
 import { useToast } from '@/components/ui/use-toast';

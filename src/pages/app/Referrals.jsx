@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Copy, Gift, History, Link2, Loader2, Share2, Users } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { supabase } from '@/api/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { formatNaira, formatDate } from '@/lib/format';
@@ -10,8 +10,11 @@ export default function Referrals() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    base44.functions.invoke('referrals', {})
-      .then(response => setData(response.data || response))
+    supabase.functions.invoke('referrals')
+      .then(({ data: result, error: fnError }) => {
+        if (fnError) throw fnError;
+        setData(result);
+      })
       .catch(err => setError(err.message || 'Referral information is temporarily unavailable.'));
   }, []);
 
@@ -24,7 +27,11 @@ export default function Referrals() {
   const share = async () => {
     if (!data?.link) return;
     if (navigator.share) {
-      await navigator.share({ title: 'Join LEMAK Connect', text: 'Join me on LEMAK Connect and get a ₦100 welcome reward.', url: data.link });
+      await navigator.share({
+        title: 'Join MoscoPay',
+        text: 'Join me on MoscoPay.',
+        url: data.link
+      });
     } else {
       await copy(data.link, 'Referral link copied');
     }
@@ -36,7 +43,7 @@ export default function Referrals() {
     <div className="max-w-lg space-y-6">
       <div>
         <h1 className="font-heading text-2xl font-extrabold flex items-center gap-2.5"><Gift className="w-6 h-6 text-primary" /> Invite & Earn</h1>
-        <p className="text-sm text-muted-foreground mt-1">Invite a friend. They receive a ₦100 welcome reward after registration.</p>
+        <p className="text-sm text-muted-foreground mt-1">Invite your friends to join MoscoPay.</p>
       </div>
       {error && <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
       {data && <>
@@ -53,9 +60,9 @@ export default function Referrals() {
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-2xl border border-border bg-card p-4"><Users className="w-4 h-4 text-primary mb-2" /><div className="text-xl font-extrabold">{data.totalReferrals}</div><div className="text-xs text-muted-foreground">Total people referred</div></div>
-          <div className="rounded-2xl border border-border bg-card p-4"><Users className="w-4 h-4 text-primary mb-2" /><div className="text-xl font-extrabold">{data.successfulRegistrations ?? data.totalReferrals}</div><div className="text-xs text-muted-foreground">Successful registrations</div></div>
-          <div className="rounded-2xl border border-border bg-card p-4 col-span-2"><Gift className="w-4 h-4 text-primary mb-2" /><div className="text-xl font-extrabold">{formatNaira(data.totalReferralEarnings ?? data.rewards)}</div><div className="text-xs text-muted-foreground">Total referral earnings</div></div>
+          <div className="rounded-2xl border border-border bg-card p-4"><Users className="w-4 h-4 text-primary mb-2" /><div className="text-xl font-extrabold">{data.totalReferrals || 0}</div><div className="text-xs text-muted-foreground">Total people referred</div></div>
+          <div className="rounded-2xl border border-border bg-card p-4"><Users className="w-4 h-4 text-primary mb-2" /><div className="text-xl font-extrabold">{data.successfulRegistrations ?? 0}</div><div className="text-xs text-muted-foreground">Successful registrations</div></div>
+          <div className="rounded-2xl border border-border bg-card p-4 col-span-2"><Gift className="w-4 h-4 text-primary mb-2" /><div className="text-xl font-extrabold">{formatNaira(data.totalReferralEarnings ?? data.rewards ?? 0)}</div><div className="text-xs text-muted-foreground">Total referral earnings</div></div>
         </div>
         <div className="rounded-3xl border border-border bg-card p-5">
           <h2 className="font-heading font-bold text-sm flex items-center gap-2"><History className="w-4 h-4 text-primary" /> Referral history</h2>
@@ -67,4 +74,4 @@ export default function Referrals() {
       </>}
     </div>
   );
-}
+      }

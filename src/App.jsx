@@ -142,10 +142,6 @@ const Advertise = lazy(() =>
   import("@/pages/Advertise")
 );
 
-const LemakExpertProduct = lazy(() =>
-  import("@/pages/app/lemak-expert-product")
-);
-
 // --------------------------------------------------
 // Admin pages
 // --------------------------------------------------
@@ -188,10 +184,6 @@ const AdminSystemHealth = lazy(() =>
 
 const AdminProfitCalculator = lazy(() =>
   import("@/pages/admin/AdminProfitCalculator")
-);
-
-const LemakExpertProductManagement = lazy(() =>
-  import("@/pages/admin/LemakExpertProductManagement")
 );
 
 const AdminAds = lazy(() =>
@@ -502,15 +494,6 @@ function AuthenticatedApp() {
               element={<Services />}
             />
 
-            {/* Lemak Expert */}
-
-            <Route
-              path="lemak-expert-product"
-              element={
-                <LemakExpertProduct />
-              }
-            />
-
             {/* VTU */}
 
             <Route
@@ -736,15 +719,6 @@ function AuthenticatedApp() {
               path="/admin/events"
               element={
                 <AdminEvents />
-              }
-            />
-
-            {/* Lemak Expert Product Management */}
-
-            <Route
-              path="/admin/expert-product-management"
-              element={
-                <LemakExpertProductManagement />
               }
             />
 

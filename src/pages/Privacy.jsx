@@ -5,7 +5,7 @@ import { ShieldCheck } from 'lucide-react';
 const SECTIONS = [
   {
     title: 'Overview',
-    body: 'This policy explains what personal information Lemak Connect collects, how we use it, and the choices you have. It applies whenever you use our website or app.'
+    body: 'This policy explains what personal information Mosco Pay collects, how we use it, and the choices you have. It applies whenever you use our website or app.'
   },
   {
     title: 'Information we collect',
@@ -17,7 +17,7 @@ const SECTIONS = [
   },
   {
     title: 'Payments',
-    body: 'Card and bank payments are processed by our payment provider. Lemak Connect does not see or store your full card details.'
+    body: 'Card and bank payments are processed by our payment provider. Mosco Pay does not see or store your full card details.'
   },
   {
     title: 'Security features',
@@ -57,7 +57,7 @@ export default function Privacy() {
             </div>
             <div>
               <h1 className="font-heading text-2xl font-extrabold">Privacy Policy</h1>
-              <p className="text-sm text-muted-foreground">How Lemak Connect handles your information.</p>
+              <p className="text-sm text-muted-foreground">How Mosco Pay handles your information.</p>
             </div>
           </div>
           <div className="mt-8 space-y-4">

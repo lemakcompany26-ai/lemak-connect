@@ -245,7 +245,7 @@ export default function Dashboard() {
         ">
 
           <p className="text-[10px] uppercase tracking-[0.2em] font-black text-blue-100">
-            LEMAK CONNECT
+          MOSCO PAY
           </p>
 
           <h2 className="text-[22px] font-black mt-2">

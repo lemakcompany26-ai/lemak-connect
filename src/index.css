@@ -4,58 +4,6 @@
 
 @layer base {
   :root {
-    color-scheme: light;
-    --foreground: 207.1 61.4% 16.3%;
-    --card: 0 0% 100%;
-    --card-foreground: 207.1 61.4% 16.3%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 207.1 61.4% 16.3%;
-    --primary: 217.4 100% 54.3%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 207.1 61.4% 16.3%;
-    --secondary-foreground: 0 0% 100%;
-    --muted: 0 0% 100%;
-    --muted-foreground: 210 14.1% 37.5%;
-    --accent: 205.7 100% 95.9%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 204 45% 86%;
-    --input: 204 45% 86%;
-    --ring: 217.4 100% 54.3%;
-    --brand: 217.4 100% 54.3%;
-    --brand-dark: 207.1 61.4% 16.3%;
-    --chart-1: 217 100% 50%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
-    --radius: 0.75rem;
-    --font-heading: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
-    --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
-    --font-display: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 207.1 61.4% 16.3%;
-    --sidebar-primary: 217.4 100% 54.3%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 205.7 100% 95.9%;
-    --sidebar-accent-foreground: 207.1 61.4% 16.3%;
-    --sidebar-border: 204 45% 86%;
-    --sidebar-ring: 217.4 100% 54.3%;
-
-    /* Marketplace dark theme (blue + brown) */
-    --mk-bg: 220 30% 6%;
-    --mk-card: 216 26% 10%;
-    --mk-card2: 214 22% 14%;
-    --mk-border: 216 18% 22%;
-    --mk-blue: 211 100% 50%;
-    --mk-blue-soft: 211 100% 70%;
-    --mk-brown: 25 76% 31%;
-    --mk-brown-soft: 28 48% 60%;
-  }
-
-  .dark {
     color-scheme: dark;
     --background: 222 56% 11%;
     --foreground: 210 40% 96%;
@@ -64,7 +12,7 @@
     --popover: 222 50% 14%;
     --popover-foreground: 210 40% 96%;
     --primary: 217 91% 60%;
-    --primary-foreground: 222 56% 11%;
+    --primary-foreground: 0 0% 100%;
     --secondary: 222 40% 20%;
     --secondary-foreground: 210 40% 96%;
     --muted: 222 40% 18%;
@@ -76,10 +24,22 @@
     --border: 222 36% 24%;
     --input: 222 36% 24%;
     --ring: 217 91% 60%;
+    --brand: 217 91% 60%;
+    --brand-dark: 222 56% 9%;
+    --chart-1: 217 100% 50%;
+    --chart-2: 173 58% 39%;
+    --chart-3: 197 37% 24%;
+    --chart-4: 43 74% 66%;
+    --chart-5: 27 87% 67%;
+    --radius: 0.75rem;
+    --font-heading: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-display: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --sidebar-background: 222 56% 9%;
     --sidebar-foreground: 210 40% 96%;
     --sidebar-primary: 217 91% 60%;
-    --sidebar-primary-foreground: 222 56% 11%;
+    --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 222 40% 20%;
     --sidebar-accent-foreground: 210 40% 96%;
     --sidebar-border: 222 36% 24%;
@@ -93,41 +53,48 @@
     --mk-brown: 25 76% 36%;
     --mk-brown-soft: 28 48% 66%;
   }
+
+  .dark {
+    color-scheme: dark;
+  }
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+
   html {
     overscroll-behavior: none;
     min-height: 100%;
     background: hsl(var(--background));
   }
+
   body {
     @apply bg-background text-foreground font-body antialiased;
     min-height: 100%;
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
   }
+
   h1, h2, h3, h4, h5 {
     @apply font-heading tracking-tight;
     -webkit-user-select: none;
     user-select: none;
   }
+
   header, nav, svg {
     -webkit-user-select: none;
     user-select: none;
   }
-  /* Comfortable 44px tap targets on touch devices */
+
   @media (hover: none) and (pointer: coarse) {
     button, [role="button"], [role="menuitem"] {
       min-height: 44px;
       min-width: 44px;
     }
   }
-  /* Prevent long-press text highlights on interactive elements:
-     buttons, links, badges (role-based), custom tabs and clickable list cards */
+
   button, a, [role="button"], [role="menuitem"], [role="tab"], [role="tablist"],
   [role="option"], [role="switch"], [role="checkbox"], [role="radio"], .cursor-pointer {
     -webkit-user-select: none;
@@ -136,33 +103,46 @@
 }
 
 @layer utilities {
-  /* Notch / safe-area helpers (used with viewport-fit=cover in WebViews) */
   .safe-top {
     padding-top: max(0px, env(safe-area-inset-top));
   }
+
   .safe-bottom {
     padding-bottom: max(0px, env(safe-area-inset-bottom));
   }
+
   .safe-inline {
     padding-left: max(0px, env(safe-area-inset-left));
     padding-right: max(0px, env(safe-area-inset-right));
   }
+
   .sheet-safe-bottom {
     padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
     padding-left: max(1.5rem, env(safe-area-inset-left));
     padding-right: max(1.5rem, env(safe-area-inset-right));
   }
+
   .brand-gradient {
     background-color: hsl(var(--primary));
   }
+
   .brand-gradient-soft {
     background-color: hsl(var(--primary));
   }
+
   .glass-card {
     background: hsl(var(--card));
   }
-  .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
-  .scrollbar-thin::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 9999px; }
+
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 9999px;
+  }
 
   .page-transition {
     animation: page-transition-in 180ms ease-out both;
@@ -177,17 +157,30 @@
     background: hsl(var(--card));
   }
 
-  .bg-slate-50 { background-color: hsl(var(--background)) !important; }
-  .bg-slate-100 { background-color: hsl(var(--card)) !important; }
+  .bg-slate-50 {
+    background-color: hsl(var(--background)) !important;
+  }
 
-  /* Keep legacy light utility classes readable when the system switches theme. */
-  .dark .bg-white { background-color: hsl(var(--card)) !important; }
-  .dark .bg-slate-50 { background-color: hsl(var(--background)) !important; }
-  .dark .bg-slate-100 { background-color: hsl(var(--muted)) !important; }
-  .dark .text-slate-900,
-  .dark .text-slate-800 { color: hsl(var(--foreground)) !important; }
-  .dark .text-slate-700,
-  .dark .text-slate-600 { color: hsl(var(--muted-foreground)) !important; }
-  .dark .border-slate-100,
-  .dark .border-slate-200 { border-color: hsl(var(--border)) !important; }
+  .bg-slate-100 {
+    background-color: hsl(var(--card)) !important;
+  }
+
+  .bg-white {
+    background-color: hsl(var(--card)) !important;
+  }
+
+  .text-slate-900,
+  .text-slate-800 {
+    color: hsl(var(--foreground)) !important;
+  }
+
+  .text-slate-700,
+  .text-slate-600 {
+    color: hsl(var(--muted-foreground)) !important;
+  }
+
+  .border-slate-100,
+  .border-slate-200 {
+    border-color: hsl(var(--border)) !important;
+  }
 }

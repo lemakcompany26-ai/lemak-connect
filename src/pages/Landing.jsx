@@ -142,8 +142,8 @@ export default function Landing() {
     script.textContent = JSON.stringify({
       "@context": "https://schema.org",
       "@type": "Organization",
-      name: "Lemak Connect",
-      url: "https://www.lemakconnect.com",
+      name: "Mosco Pay",
+      url: "https://www.lemakconnect.com.ng",
       logo: "https://www.lemakconnect.com/logo.png",
     });
 
@@ -214,7 +214,7 @@ export default function Landing() {
               </div>
 
               <h3 className="text-2xl font-black">
-                Get the Lemak App!
+                Get the MOSCO PAY App!
               </h3>
 
               <p className="text-gray-400 text-sm mt-3 leading-6">
@@ -255,10 +255,10 @@ export default function Landing() {
 
             <div>
               <div className="font-black tracking-wide text-lg">
-                LEMAK<span className="text-purple-400"> CONNECT</span>
+                MOSCO<span className="text-purple-400"> PAY</span>
               </div>
               <div className="text-[9px] tracking-[3px] text-gray-500 font-bold">
-                CONNECT. PAY. ENJOY.
+                PAY. PAY. ENJOY.
               </div>
             </div>
           </a>
@@ -413,7 +413,7 @@ export default function Landing() {
                   <div>
                     <p className="text-gray-400 text-xs">WELCOME TO</p>
                     <h3 className="text-xl font-black mt-1">
-                      Lemak Connect
+                      Mosco Pay
                     </h3>
                   </div>
 
@@ -604,7 +604,7 @@ export default function Landing() {
                 variants={fadeUp}
               >
                 <span className="text-purple-400 font-black text-xs tracking-[3px]">
-                  WHY LEMAK CONNECT
+                  WHY MOSCO PAY
                 </span>
 
                 <h2 className="text-4xl md:text-5xl font-black leading-tight mt-6">
@@ -683,7 +683,7 @@ export default function Landing() {
                 </h2>
 
                 <p className="text-gray-300 leading-7 mt-5">
-                  Access Lemak Connect on the go. Get our Android
+                  Access Mosco Pay on the go. Get our Android
                   application through Google Play when available.
                 </p>
 
@@ -793,7 +793,7 @@ export default function Landing() {
                   <Zap size={22} />
                 </div>
                 <span className="font-black text-lg">
-                  LEMAK <span className="text-purple-400">CONNECT</span>
+                  MOSCO <span className="text-purple-400">PAY</span>
                 </span>
               </div>
 

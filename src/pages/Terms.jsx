@@ -5,7 +5,7 @@ import { FileText } from 'lucide-react';
 const SECTIONS = [
   {
     title: 'About these terms',
-    body: 'These terms govern your use of Lemak Connect, a platform for digital services such as airtime, data, electricity, cable TV, betting top-ups, virtual numbers, social media growth and our service marketplace. By creating an account or using any service, you agree to these terms.'
+    body: 'These terms govern your use of Mosco Pay, a platform for digital services such as airtime, data, electricity, cable TV, betting top-ups, virtual numbers, social media growth and our service marketplace. By creating an account or using any service, you agree to these terms.'
   },
   {
     title: 'Your account',
@@ -13,7 +13,7 @@ const SECTIONS = [
   },
   {
     title: 'Wallet and funding',
-    body: 'Your Lemak Connect wallet is a prepaid balance used to pay for services. You can fund it through the payment options shown in the app, and your balance can be used for any service on the platform.'
+    body: 'Your Mosco Pay wallet is a prepaid balance used to pay for services. You can fund it through the payment options shown in the app, and your balance can be used for any service on the platform.'
   },
   {
     title: 'Purchases and pricing',
@@ -33,7 +33,7 @@ const SECTIONS = [
   },
   {
     title: 'Acceptable use',
-    body: 'Do not use Lemak Connect for fraud, abuse, or any activity that breaks Nigerian law or the rules of the services we provide. We may refuse or reverse any transaction that violates these rules.'
+    body: 'Do not use Moscop Pay for fraud, abuse, or any activity that breaks Nigerian law or the rules of the services we provide. We may refuse or reverse any transaction that violates these rules.'
   },
   {
     title: 'Account suspension',
@@ -61,7 +61,7 @@ export default function Terms() {
             </div>
             <div>
               <h1 className="font-heading text-2xl font-extrabold">Terms of Service</h1>
-              <p className="text-sm text-muted-foreground">The rules for using Lemak Connect.</p>
+              <p className="text-sm text-muted-foreground">The rules for using Mosco Pay.</p>
             </div>
           </div>
           <div className="mt-8 space-y-4">

@@ -153,16 +153,6 @@ const MARKETPLACE = [
   }
 ];
 
-const LEMAK_EXPERT = [
-  {
-    name: 'Lemak Expert',
-    desc: 'Book rentals, events, water, electricity & more',
-    to: '/app/lemak-expert-product',
-    icon: BriefcaseBusiness,
-    color: 'bg-primary'
-  }
-];
-
 function ServiceTile({ item, q }) {
   const hidden =
     q &&

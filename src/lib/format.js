@@ -1,4 +1,4 @@
-eimport { getAccessToken } from '@base44/sdk';
+import { getAccessToken } from '@base44/sdk';
 
 const isNode = typeof window === 'undefined';
 
@@ -26,7 +26,7 @@ const getAppParams = () => {
 export const appParams = {
 	...getAppParams()
 }
-xport function formatNaira(n) {
+export function formatNaira(n) {
   const value = Number(n || 0);
   return '₦' + value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

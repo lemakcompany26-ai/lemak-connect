@@ -23,7 +23,7 @@ export default function Advertise(){
    try{
     const {data,error}=await supabase.functions.invoke("ad-public",{body:{action:"placements_public"}});
     if(error)throw error;
-    if(active){const list=data?.placements||[];setPlacements(list);setSettings(data?.settings||{});setForm(f=>({...f,placementKey:f.placementKey||list[0]?.key||""));}
+    if(active){const list=data?.placements||[];setPlacements(list);setSettings(data?.settings||{});setForm(f=>({...f,placementKey:f.placementKey||list[0]?.key||""}));}
    }catch(e){if(active)setError(e.message||"Could not load advertising positions.");}
    finally{if(active)setLoading(false);}
   })();
